@@ -280,9 +280,10 @@ const inFold = (a: number, b: number, c: number) => {
 };
 // Around a cut fold the ribbon's twisted shoulder doesn't cover what its outline suggests: keep every
 // ground face there (overlapping the inner shoulder a little) so no hole can open.
-// Monaco (levelled shoulders, PO #408): where a fold was cut, a kept face (at the fold, or only partly
-// covered) can span the road from hillside vertices and stand above it (up to 0.7 m at the Grand Hotel
-// Hairpin, EM #413, #414), or lie flush with it and flicker through it (the Nouvelle Chicane, PO #418).
+// Every circuit but Suzuka (first Monaco, levelled shoulders, PO #408; then the Nürburgring's Castrol-S, PO #461, EM
+// #463): where a fold was cut, a kept face (at the fold, or only partly covered) can span the road from
+// hillside vertices and stand above it (up to 0.7 m at Monaco's Grand Hotel Hairpin, EM #413, #414), or
+// lie flush with it and flicker through it (the Nouvelle Chicane, PO #418; Castrol-S, 9.7 cm above).
 // Drop any kept face that comes within 4 cm of the ribbon's surface over it, and grow the fold box around
 // it (or add one) to cover the face, so the patch below fills it. Only points inside the face are probed:
 // a face that merely shares the ribbon's outer edge touches the ribbon along that edge.
@@ -293,10 +294,12 @@ const aboveRibbon = (a: number, b: number, c: number) => {
     return u * heights[a] + v * heights[b] + w * heights[c] > ribbonFloor(x, z) - 0.04;
   });
 };
+// Not yet at Suzuka (GSI): its crossover stays outside these two fixes until checked on its own (EM #466).
+const CLEAR_ROAD = !GSI;
 let droppedAbove = 0;
 const tris = allTris.filter(([a, b, c]) => {
   if (!inFold(a, b, c) && covered(a, b, c)) return false;
-  if (!IGN || !aboveRibbon(a, b, c)) return true;
+  if (!CLEAR_ROAD || !aboveRibbon(a, b, c)) return true;
   const xs = [pts2[a][0], pts2[b][0], pts2[c][0]], zs = [pts2[a][1], pts2[b][1], pts2[c][1]];
   const cx = (xs[0] + xs[1] + xs[2]) / 3, cz = (zs[0] + zs[1] + zs[2]) / 3;
   let box = foldBoxes.find(([x0, z0, x1, z1]) => cx >= x0 && cx <= x1 && cz >= z0 && cz <= z1);
@@ -339,9 +342,10 @@ for (const [x0, z0, x1, z1] of foldBoxes) {
   const hAt = (x: number, z: number) => {
     let w = 0, h = 0;
     for (const p of near) { const d = Math.hypot(p[0] - x, p[2] - z) + 0.5; w += 1 / d ** 2; h += p[1] / d ** 2; }
-    // Monaco: at a hairpin cut into the hillside the nearby edge vertices include the high ground's,
-    // which lifted the patch up to 1 m through the road (EM #384, #385): keep it 5 cm under the ribbon.
-    return IGN ? Math.min(h / w, ribbonFloor(x, z)) - 0.05 : h / w - 0.05;
+    // At a hairpin cut into the hillside the nearby edge vertices include the high ground's, which lifted
+    // the patch through the road (Monaco up to 1 m, EM #384, #385; Castrol-S 6.2 cm, EM #463): every
+    // circuit but Suzuka keeps it 5 cm under the ribbon.
+    return CLEAR_ROAD ? Math.min(h / w, ribbonFloor(x, z)) - 0.05 : h / w - 0.05;
   };
   const W = Math.ceil(x1 - x0), D = Math.ceil(z1 - z0), base = positions.length / 3;
   for (let j = 0; j <= D; j++) for (let i = 0; i <= W; i++) positions.push(r2(x0 + i), r2(hAt(x0 + i, z0 + j)), r2(z0 + j));
@@ -381,7 +385,7 @@ await Bun.write(OUT, JSON.stringify({
         : RLP
         ? "Heights: DGM1 1 m tiles, bilinear between cell centres, per grid point (bare earth: no trees or buildings); ribbon edge vertices keep their baked heights."
         : "Heights: nearest 0.5 m DTM cell per grid point (bare earth: no trees or buildings); ribbon edge vertices keep their baked heights.",
-      `Fold patch: ${RLP || GSI || IGN ? "where a narrowed inner shoulder folds over itself" : "at the La Source hairpin the narrowed inner shoulder folds over itself"}; that edge-loop crossing is cut before triangulating, and a 1 m grid patch (${patchTris} triangles) lies under the fold at heights interpolated (inverse distance) from nearby ribbon edge vertices, 0.05 m below them${IGN ? ", and never less than 0.05 m below the ribbon surface above it" : ""}, so no hole remains.`,
+      `Fold patch: ${RLP || GSI || IGN ? "where a narrowed inner shoulder folds over itself" : "at the La Source hairpin the narrowed inner shoulder folds over itself"}; that edge-loop crossing is cut before triangulating, and a 1 m grid patch (${patchTris} triangles) lies under the fold at heights interpolated (inverse distance) from nearby ribbon edge vertices, 0.05 m below them${CLEAR_ROAD ? ", and never less than 0.05 m below the ribbon surface above it" : ""}, so no hole remains.`,
       note,
     ],
   },

@@ -25,6 +25,9 @@ const CFG: Record<string, { name: string; short: string; bacinger: string; osm: 
     osm: "osm-nurburgring-gp-rel.json",
     roadWidth: 12,
     trackLimit: 7.2,
+    // Simulation planner margin: with Castrol-S's ground cleared from the road (PO #461, EM #463), the
+    // level-5 line left the track after Bit-Kurve at the default 0.95; 0.945 laps clean (EM #471).
+    simTrackingMargin: 0.945,
     // Coach Dave Academy, "Nürburgring Grand Prix Circuit track guide" (15 turns); Veedol- and
     // Dunlop- names as on German Wikipedia's Nürburgring article (sponsor names change: OSM has
     // Goodyear-Kehre and NGK-Schikane). Official T12, a fast left kink, isn't a detected corner.

@@ -98,6 +98,7 @@
   "calloutLead": 150,
   "roadWidth": 12,
   "trackLimit": 7.2,
+  "simTrackingMargin": 0.945,
   "notes": [
     "Corners found from centerline curvature (13); numbers and names from Coach Dave Academy Nürburgring GP track guide; German Wikipedia (Nürburgring) (not an FIA document), matched in race order; osmName is the OSM way name where one exists.",
     "Control (start/finish) line at station 3489 m: first point of the bacinger/f1-circuits de-1927 centerline (2.1 m from ours). Start line (grid front) assumed 100 m after it, so the grid sits past the control line as at Spa.",
