@@ -45,6 +45,7 @@ export class DrivingWorld {
     // Surrounding ground: apron continuing the ribbon plus a coarse grid, collided like the road.
     addDeckUnderside(drawn, track);
     addTunnels(drawn, track);
+    if (tunnelGroups(this.ribbonMesh, track)) this.ribbonMesh.material = [m.road, m.shoulder, ...TUNNEL_MATERIALS];
     this.terrainMesh = terrain ? addSurface(drawn, this.world, terrain.positions, terrain.indices, [m.apron, m.grid], terrain.groups) : null;
     this.kerbs = addKerbs(drawn, this.world, track, TURNS.map((t) => [t.in - 10, t.out + 10]));
     // The car starts on pole, 1 m above the first grid box, at rest; it holds still for its settle steps.
@@ -113,38 +114,72 @@ function addDeckUnderside(drawn: THREE.Object3D, track: Track) {
   drawn.add(mesh);
 }
 
-// A tunnel's roof and side walls, drawn only (the ribbon stays the driving surface, and nothing here is
-// collided with): over the tunnel's cross-sections, a flat roof TUNNEL_HEIGHT above the road's centre
-// spanning the full ribbon, shoulders included, and walls along both outer edges from the floor up to
-// it, seen from both sides.
+// A tunnel's inside, drawn only (the ribbon stays the driving surface, and nothing here is collided with):
+// a flat roof TUNNEL_HEIGHT above the road's centre spanning the full ribbon, shoulders included, and walls
+// along both outer edges from the floor up to it. The tunnel is unlit, in fixed shades (the roof, walls
+// and, through tunnelGroups, the ribbon's own faces there): the sun's shadow only reaches about 40 m from
+// the car (src/main.ts), so a sunlit tunnel looked sunny beyond that, a bright patch moving ahead of the
+// car (PO #390, EM #394).
 const TUNNEL_HEIGHT = 5.5; // m
+const TUNNEL_ROAD = new THREE.Color(0x2e3034), TUNNEL_SHOULDER = new THREE.Color(0x3b3a37);
+const TUNNEL_WALL = new THREE.Color(0x56534d), TUNNEL_ROOF = new THREE.Color(0x2a2926);
 function addTunnels(drawn: THREE.Object3D, track: Track) {
   const ranges = track.meta.tunnels?.sections ?? [];
   if (!ranges.length) return;
-  const p = track.positions, n = p.length / 3 / COLS, pos: number[] = [], idx: number[] = [];
+  const p = track.positions, n = p.length / 3 / COLS;
+  const shell = { pos: [] as number[], col: [] as number[], idx: [] as number[] };
+  const put = (m: typeof shell, x: number, y: number, z: number, c: THREE.Color) => (m.pos.push(x, y, z), m.col.push(c.r, c.g, c.b), m.pos.length / 3 - 1);
   for (const [a, b] of ranges) {
     const secs: number[] = [];
     for (let k = a; ; k = (k + 1) % n) { secs.push(k); if (k === b) break; }
-    // Per section: the roof row (COLS vertices), then the two wall feet (outer edges at floor height).
-    const base = pos.length / 3, per = COLS + 2, roof = (s: number, c: number) => base + s * per + c, foot = (s: number, side: number) => base + s * per + COLS + side;
+    // Shell per section: the roof row (COLS vertices), then each side's wall top and foot.
+    const roof: number[][] = [], wall: number[][] = [];
     for (const k of secs) {
-      const top = p[(k * COLS + (COLS >> 1)) * 3 + 1] + TUNNEL_HEIGHT;
-      for (let c = 0; c < COLS; c++) { const v = (k * COLS + c) * 3; pos.push(p[v], top, p[v + 2]); }
-      for (const c of [0, COLS - 1]) { const v = (k * COLS + c) * 3; pos.push(p[v], p[v + 1], p[v + 2]); }
+      const top = p[(k * COLS + (COLS >> 1)) * 3 + 1] + TUNNEL_HEIGHT, at = (c: number) => (k * COLS + c) * 3;
+      roof.push(Array.from({ length: COLS }, (_, c) => put(shell, p[at(c)], top, p[at(c) + 2], TUNNEL_ROOF)));
+      wall.push([0, COLS - 1].flatMap((c) => [put(shell, p[at(c)], top, p[at(c) + 2], TUNNEL_WALL), put(shell, p[at(c)], p[at(c) + 1], p[at(c) + 2], TUNNEL_WALL)]));
     }
     for (let s = 0; s + 1 < secs.length; s++) {
-      for (let c = 0; c + 1 < COLS; c++) idx.push(roof(s, c), roof(s + 1, c), roof(s, c + 1), roof(s, c + 1), roof(s + 1, c), roof(s + 1, c + 1));
-      for (const [side, c] of [[0, 0], [1, COLS - 1]]) idx.push(foot(s, side), foot(s + 1, side), roof(s, c), roof(s, c), foot(s + 1, side), roof(s + 1, c));
+      for (let c = 0; c + 1 < COLS; c++) shell.idx.push(roof[s][c], roof[s + 1][c], roof[s][c + 1], roof[s][c + 1], roof[s + 1][c], roof[s + 1][c + 1]);
+      for (const w of [0, 2]) shell.idx.push(wall[s][w + 1], wall[s + 1][w + 1], wall[s][w], wall[s][w], wall[s + 1][w + 1], wall[s + 1][w]);
     }
   }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geometry.setIndex(idx);
-  geometry.computeVertexNormals();
-  const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: 0x9a968c, roughness: 0.95, side: THREE.DoubleSide }));
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  drawn.add(mesh);
+  const mesh = (m: typeof shell, mat: THREE.Material) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(m.pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(m.col, 3));
+    g.setIndex(m.idx);
+    return new THREE.Mesh(g, mat);
+  };
+  const shellMesh = mesh(shell, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+  shellMesh.castShadow = true; // still shades the car near the portals
+  drawn.add(shellMesh);
+}
+
+// The ribbon's faces inside a tunnel drawn with their own unlit materials: its render groups (road 0,
+// shoulder 1) split so those faces use materials 2 (road) and 3 (shoulder). Render only; the collider
+// was built from the same indices and is unchanged.
+export const TUNNEL_MATERIALS: THREE.Material[] = [new THREE.MeshBasicMaterial({ color: TUNNEL_ROAD }), new THREE.MeshBasicMaterial({ color: TUNNEL_SHOULDER })];
+function tunnelGroups(mesh: THREE.Mesh, track: Track) {
+  const ranges = track.meta.tunnels?.sections ?? [];
+  if (!ranges.length) return false;
+  const n = track.positions.length / 3 / COLS, inTunnel = new Set<number>();
+  for (const [a, b] of ranges) for (let k = a; ; k = (k + 1) % n) { inTunnel.add(k); if (k === b) break; }
+  const g = mesh.geometry, idx = g.getIndex()!, old = [...g.groups];
+  g.clearGroups();
+  for (const grp of old) {
+    let start = grp.start, flag: boolean | null = null;
+    for (let t = grp.start; t <= grp.start + grp.count; t += 3) {
+      const f = t < grp.start + grp.count && [0, 1, 2].every((j) => inTunnel.has(Math.floor(idx.getX(t + j) / COLS)));
+      if (flag === null) flag = f;
+      if (t === grp.start + grp.count || f !== flag) {
+        g.addGroup(start, t - start, grp.materialIndex! + (flag ? 2 : 0));
+        start = t;
+        flag = f;
+      }
+    }
+  }
+  return true;
 }
 
 // Whether (x, z) is between the road edges of the ribbon's nearest cross-section, searched within

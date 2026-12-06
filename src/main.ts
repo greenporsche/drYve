@@ -23,7 +23,7 @@ import { TyreSmoke } from './smoke';
 import { buildCoaster } from './coaster';
 import { loadOrtho, addPhotoUVs } from './ortho';
 import { buildTrees, buildBuildings, type SceneryData } from './scenery';
-import { DrivingWorld, PHYSICS_DT, loadReferenceLine } from './world';
+import { DrivingWorld, PHYSICS_DT, loadReferenceLine, TUNNEL_MATERIALS } from './world';
 
 const CAMERAS = [
   { name: 'chase', offset: new THREE.Vector3(0, 3.2, -9), lookAhead: new THREE.Vector3(0, 1, 0), smoothing: 7.7, followPitch: true },
@@ -127,7 +127,7 @@ async function start() {
   let heightK = 1;
   const applyLayers = () => {
     const photo = !!ortho && photoOn && !coaster.group.visible;
-    ribbonMesh.material = [roadMat, photo ? ortho!.material : shoulderMat];
+    ribbonMesh.material = [roadMat, photo ? ortho!.material : shoulderMat, ...TUNNEL_MATERIALS]; // 2, 3: tunnel faces (unused elsewhere)
     if (terrainMesh) terrainMesh.material = photo ? [ortho!.material, ortho!.material] : [apronMat, gridMat];
     // The V view shows the bare track on stilts: scenery is hidden there and comes back as selected.
     if (trees) trees.visible = treesOn && !coaster.group.visible;
