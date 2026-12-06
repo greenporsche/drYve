@@ -24,7 +24,7 @@ Pick a circuit, then drive it yourself or let the autopilot take you round on th
 
 ## Circuits
 
-**Open now:** Spa-Francorchamps, the Nürburgring GP and Suzuka.
+**Open now:** Spa-Francorchamps, the Nürburgring GP, Suzuka and Monaco.
 
 The rest of the 2026 calendar is on the circuit list, and each one opens as it is finished.
 
@@ -84,6 +84,7 @@ The circuits' baked data is in `public/data/`, so nothing needs downloading to d
 - **Spa-Francorchamps:** elevation, surface heights and 2023 orthophotos © SPW, Service public de Wallonie, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - **Nürburgring:** elevation, surface heights and orthophotos © GeoBasis-DE / LVermGeoRP, [dl-de/by-2-0](https://www.govdata.de/dl-de/by-2-0), data processed.
 - **Suzuka:** elevation (DEM5A) and seamless aerial photos from 国土地理院, the Geospatial Information Authority of Japan ([terms of use](https://www.gsi.go.jp/ENGLISH/page_e30286.html)), data processed.
+- **Monaco:** elevation (RGE ALTI) and aerial photos © IGN, Institut national de l'information géographique et forestière, [Licence Ouverte 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/).
 - **Circuit outlines on the circuit list:** [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits) (MIT).
 - **Spa's racing line:** computed with the minimum-curvature method from TUM's [trajectory_planning_helpers](https://github.com/TUMFTM/trajectory_planning_helpers) (LGPL-3.0).
 

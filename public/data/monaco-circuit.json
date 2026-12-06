@@ -1,0 +1,165 @@
+{
+  "id": "monaco",
+  "name": "Circuit de Monaco",
+  "short": "Monaco",
+  "turns": [
+    {
+      "n": 1,
+      "name": "Sainte Dévote",
+      "osmName": "Circuit de Monaco",
+      "in": 268,
+      "out": 302
+    },
+    {
+      "n": 2,
+      "name": "Beau Rivage",
+      "osmName": "Avenue d'Ostende",
+      "in": 561,
+      "out": 581
+    },
+    {
+      "n": 3,
+      "name": "Massenet",
+      "osmName": "Avenue Princesse Alice",
+      "in": 704,
+      "out": 720
+    },
+    {
+      "n": 4,
+      "name": "Massenet",
+      "osmName": "Avenue de Monte-Carlo",
+      "in": 724,
+      "out": 916
+    },
+    {
+      "n": 5,
+      "name": "Casino",
+      "osmName": "Place du Casino",
+      "in": 944,
+      "out": 1006
+    },
+    {
+      "n": 6,
+      "name": "Mirabeau Haute",
+      "osmName": "Avenue des Spélugues",
+      "in": 1182,
+      "out": 1242
+    },
+    {
+      "n": 7,
+      "name": "Grand Hotel Hairpin",
+      "osmName": "Avenue Princesse Grace",
+      "in": 1248,
+      "out": 1276
+    },
+    {
+      "n": 8,
+      "name": "Grand Hotel Hairpin",
+      "osmName": "Avenue Princesse Grace",
+      "in": 1310,
+      "out": 1360
+    },
+    {
+      "n": 9,
+      "name": "Mirabeau Bas",
+      "osmName": "Avenue Princesse Grace",
+      "in": 1394,
+      "out": 1442
+    },
+    {
+      "n": 10,
+      "name": "Portier",
+      "osmName": "Circuit de Monaco",
+      "in": 1479,
+      "out": 1525
+    },
+    {
+      "n": 11,
+      "name": "Nouvelle Chicane",
+      "osmName": "Circuit de Monaco",
+      "in": 2145,
+      "out": 2206
+    },
+    {
+      "n": 12,
+      "name": "Nouvelle Chicane",
+      "osmName": "Circuit de Monaco",
+      "in": 2210,
+      "out": 2230
+    },
+    {
+      "n": 13,
+      "name": "Tabac",
+      "osmName": "Route de la Piscine",
+      "in": 2428,
+      "out": 2462
+    },
+    {
+      "n": 14,
+      "name": "Swimming Pool",
+      "osmName": "Route de la Piscine",
+      "in": 2578,
+      "out": 2616
+    },
+    {
+      "n": 15,
+      "name": "Swimming Pool",
+      "osmName": "Circuit de Monaco",
+      "in": 2624,
+      "out": 2652
+    },
+    {
+      "n": 16,
+      "name": "Swimming Pool",
+      "osmName": "Circuit de Monaco",
+      "in": 2752,
+      "out": 2816
+    },
+    {
+      "n": 17,
+      "name": "La Rascasse",
+      "osmName": "Circuit de Monaco",
+      "in": 2928,
+      "out": 2942
+    },
+    {
+      "n": 18,
+      "name": "La Rascasse",
+      "osmName": "Quai Antoine 1er",
+      "in": 2958,
+      "out": 3008
+    },
+    {
+      "n": 19,
+      "name": "Anthony Noghès",
+      "osmName": "Avenue du Port",
+      "in": 3052,
+      "out": 3090
+    },
+    {
+      "n": 20,
+      "name": "Anthony Noghès",
+      "osmName": "Avenue du Port",
+      "in": 3096,
+      "out": 3122
+    }
+  ],
+  "controlLine": 68,
+  "startLine": 168,
+  "sectorLines": [
+    68,
+    1174,
+    2280
+  ],
+  "sectorsEstimated": true,
+  "calloutLead": 150,
+  "roadWidth": 10,
+  "trackLimit": 6.2,
+  "simTrackingMargin": 0.8,
+  "notes": [
+    "Corners found from centerline curvature (20); names from classic Circuit de Monaco corner names, matched in race order and numbered 1-20 in race order from the control line, not the FIA turn numbering; osmName is the OSM way name where one exists.",
+    "Control (start/finish) line at station 68 m: OSM relation 148194's start-finish node 4937755860 (0.7 m from ours). Start line (grid front) assumed 100 m after it, so the grid sits past the control line as at Spa.",
+    "Sector lines split the lap into approximate thirds (official sector points not sourced).",
+    "Road width 10 m and track limit 6.2 m from the centerline (car centre) are assumptions, as at Spa; the real width varies."
+  ]
+}

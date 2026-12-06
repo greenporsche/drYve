@@ -1,4 +1,4 @@
-// The circuit being driven, chosen by the page URL (?track=spa | nurburgring-gp | suzuka; Spa by default).
+// The circuit being driven, chosen by the page URL (?track=spa | nurburgring-gp | suzuka | monaco; Spa by default).
 // Its teaching data (turn names and stations, timing lines, road width and track limit) comes from
 // public/data/<id>-circuit.json; its baked assets are public/data/<id>-*.json. Changing circuit
 // reloads the page, so only one circuit's assets are ever loaded.
@@ -17,6 +17,7 @@ export const CIRCUITS = [
   { id: 'spa', label: 'Spa-Francorchamps' },
   { id: 'nurburgring-gp', label: 'Nürburgring GP' },
   { id: 'suzuka', label: 'Suzuka' },
+  { id: 'monaco', label: 'Monaco' },
 ];
 const requested = SETTINGS.track;
 export const CIRCUIT_ID = CIRCUITS.some((c) => c.id === requested) ? requested! : 'spa';

@@ -14,7 +14,7 @@ const ID = process.argv[2] ?? "nurburgring-gp";
 // detected corner can span two official turns, e.g. "8-9"). Checked against the OSM-named corners
 // (Ford-Kurve, Michael-Schumacher-S, the chicane) so the detected order lines up with the guide's.
 type Guide = { source: string; turns: [string, string][]; numbering?: string };
-const CFG: Record<string, { name: string; short: string; bacinger: string; osm: string; roadWidth: number; trackLimit: number; guide?: Guide; simTrackingMargin?: number }> = {
+const CFG: Record<string, { name: string; short: string; bacinger: string; osm: string; roadWidth: number; trackLimit: number; guide?: Guide; simTrackingMargin?: number; startFinish?: { lonLat: [number, number]; source: string } }> = {
   "nurburgring-gp": {
     name: "Nürburgring Grand Prix circuit",
     short: "Nürburgring GP",
@@ -61,10 +61,43 @@ const CFG: Record<string, { name: string; short: string; bacinger: string; osm: 
       ],
     },
   },
+  monaco: {
+    name: "Circuit de Monaco",
+    short: "Monaco",
+    bacinger: "mc-1929",
+    osm: "osm-monaco-rel.json",
+    roadWidth: 10,
+    trackLimit: 6.2, // half the 10 m road plus 1.2 m, as at the other circuits
+    // Simulation autopilot plans corners at 80% of the lateral envelope here (the car's default is
+    // 95%): at 90% level 5 runs wide out of Massenet. At 85% and 80% levels 1-5 each drove five
+    // consecutive valid laps, standing and flying; 80% keeps a step of headroom, as at Suzuka.
+    simTrackingMargin: 0.8,
+    // The bacinger trace here starts near Casino, not on the line: use the relation's start-finish node.
+    startFinish: { lonLat: [7.4212652, 43.7350269], source: "OSM relation 148194's start-finish node 4937755860" },
+    // The classic corner names, matched to the detected corners by direction and angle in race order:
+    // Sainte Dévote (right), Beau Rivage kink, Massenet (the long left, entered with a right flick off
+    // Avenue Princesse Alice), Casino (right), Mirabeau Haute (right), the Grand Hotel Hairpin (a 200
+    // degree left, with the left kink before it), Mirabeau Bas and Portier (rights), the Nouvelle
+    // Chicane after the tunnel, Tabac (left), the two Swimming Pool chicanes, La Rascasse (right, after
+    // a left kink) and Anthony Noghès (right, with the left kink onto the start straight). The tunnel's
+    // long right curve isn't a detected corner.
+    guide: {
+      source: "classic Circuit de Monaco corner names",
+      numbering: "numbered 1-20 in race order from the control line, not the FIA turn numbering",
+      turns: [
+        ["1", "Sainte Dévote"], ["2", "Beau Rivage"], ["3", "Massenet"], ["4", "Massenet"], ["5", "Casino"],
+        ["6", "Mirabeau Haute"], ["7", "Grand Hotel Hairpin"], ["8", "Grand Hotel Hairpin"], ["9", "Mirabeau Bas"],
+        ["10", "Portier"], ["11", "Nouvelle Chicane"], ["12", "Nouvelle Chicane"], ["13", "Tabac"],
+        ["14", "Swimming Pool"], ["15", "Swimming Pool"], ["16", "Swimming Pool"], ["17", "La Rascasse"],
+        ["18", "La Rascasse"], ["19", "Anthony Noghès"], ["20", "Anthony Noghès"],
+      ],
+    },
+  },
 };
 const cfg = CFG[ID];
 if (!cfg) throw new Error(`unknown circuit ${ID}`);
 proj4.defs("EPSG:25832", "+proj=utm +zone=32 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs");
+proj4.defs("EPSG:2154", "+proj=lcc +lat_0=46.5 +lon_0=3 +lat_1=49 +lat_2=44 +x_0=700000 +y_0=6600000 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs");
 proj4.defs("EPSG:6674", "+proj=tmerc +lat_0=36 +lon_0=136 +k=0.9999 +x_0=0 +y_0=0 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs");
 
 const lap = JSON.parse(await Bun.file(`public/data/${ID}-lap.json`).text());
@@ -85,9 +118,10 @@ const nearest = (x: number, z: number) => {
 };
 const wrapSt = (s: number) => ((s % L) + L) % L;
 
-// Control line from the bacinger centerline's first point.
+// Control line from the bacinger centerline's first point, or the circuit's own start-finish point.
 const bac = JSON.parse(await Bun.file(`data/raw/bacinger-${cfg.bacinger}.geojson`).text()).features[0].geometry.coordinates;
-const sf = nearest(...(local(bac[0][0], bac[0][1]) as [number, number]));
+const sfAt = cfg.startFinish?.lonLat ?? bac[0];
+const sf = nearest(...(local(sfAt[0], sfAt[1]) as [number, number]));
 const CONTROL = Math.round(dist[sf.k]);
 // The grid forms up just after the control line, as at Spa (so a standing start begins lap 1 there);
 // the real GP grid position relative to the line is not sourced.
@@ -152,7 +186,7 @@ const out = {
         ? `Corners found from centerline curvature (${turns.length}); names from ${cfg.guide.source}, matched in race order and ${cfg.guide.numbering}; osmName is the OSM way name where one exists.`
         : `Corners found from centerline curvature (${turns.length}); numbers and names from ${cfg.guide.source} (not an FIA document), matched in race order; osmName is the OSM way name where one exists.`
       : `Corners found from centerline curvature (${turns.length}), numbered in race order from the control line and named after the OSM way they sit on where it has a name; not the official FIA turn numbering.`,
-    `Control (start/finish) line at station ${CONTROL} m: first point of the bacinger/f1-circuits ${cfg.bacinger} centerline (${sf.d.toFixed(1)} m from ours). Start line (grid front) assumed ${START_AHEAD} m after it, so the grid sits past the control line as at Spa.`,
+    `Control (start/finish) line at station ${CONTROL} m: ${cfg.startFinish ? cfg.startFinish.source : `first point of the bacinger/f1-circuits ${cfg.bacinger} centerline`} (${sf.d.toFixed(1)} m from ours). Start line (grid front) assumed ${START_AHEAD} m after it, so the grid sits past the control line as at Spa.`,
     "Sector lines split the lap into approximate thirds (official sector points not sourced).",
     `Road width ${cfg.roadWidth} m and track limit ${cfg.trackLimit} m from the centerline (car centre) are assumptions, as at Spa; the real width varies.`,
   ],
