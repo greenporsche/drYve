@@ -124,7 +124,37 @@ export function addBarrierLines(drawn: THREE.Object3D, world: RAPIER.World, line
     for (const v of q) { dPos.push(...v); dCol.push(col.r, col.g, col.b); }
     dIdx.push(...order.map((j) => base + j));
   };
+  const tri = (q: number[][], col: THREE.Color) => { // a top triangle, wound to face up
+    const A = new THREE.Vector3(...q[0]), B = new THREE.Vector3(...q[1]), C = new THREE.Vector3(...q[2]);
+    const order = B.sub(A).cross(C.sub(A)).y >= 0 ? [0, 1, 2] : [0, 2, 1];
+    let base = cPos.length / 3;
+    for (const v of q) cPos.push(...v);
+    cIdx.push(...order.map((j) => base + j));
+    base = dPos.length / 3;
+    for (const v of q) { dPos.push(...v); dCol.push(col.r, col.g, col.b); }
+    dIdx.push(...order.map((j) => base + j));
+  };
+  // A footprint (an area=yes ring, EM #452): a solid block over it, its sides on the mapped outline from
+  // SINK below each point to the height above it, and a flat-shaded top. Gaps between footprints are the
+  // real openings, so none are cut here.
+  const footprint = (line: BarrierLine) => {
+    const p = line.points.slice(0, -1), n = p.length; // the ring's closing point repeats its first
+    let area2 = 0; // twice the signed area in (x, z)
+    for (let k = 0; k < n; k++) { const a = p[k], b = p[(k + 1) % n]; area2 += a[0] * b[2] - b[0] * a[2]; }
+    for (let k = 0; k < n; k++) {
+      const a = p[k], b = p[(k + 1) % n], tx = b[0] - a[0], tz = b[2] - a[2], tl = Math.hypot(tx, tz) || 1;
+      // (tz, -tx) points out of a ring whose signed area in (x, z) is positive.
+      const out = new THREE.Vector3(tz / tl, 0, -tx / tl).multiplyScalar(area2 > 0 ? 1 : -1);
+      quad([[a[0], a[1] - SINK, a[2]], [b[0], b[1] - SINK, b[2]], [b[0], b[1] + line.height, b[2]], [a[0], a[1] + line.height, a[2]]], out, FACE);
+    }
+    const tris = THREE.ShapeUtils.triangulateShape(p.map((q) => new THREE.Vector2(q[0], q[2])), []);
+    for (const [i, j, k] of tris) {
+      const v = [p[i], p[j], p[k]].map((q) => [q[0], q[1] + line.height, q[2]]);
+      tri(v, TOP);
+    }
+  };
   for (const line of lines) {
+    if (line.area) { footprint(line); continue; }
     const p = line.points, n = p.length;
     // Per point: the unit normal to the left of the line (mitred at joints), and its four corners
     // (left foot, left top, right top, right foot).
