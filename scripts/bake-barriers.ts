@@ -6,7 +6,8 @@
 //   bun scripts/bake-barriers.ts spa   -> public/data/spa-barriers.json
 //
 // Points are densified to at most 2 m and each sits on the baked surface under it: the ribbon where the
-// ribbon covers the point, else the baked terrain. The game raises the wall from there (src/barriers.ts).
+// ribbon covers the point, else the baked terrain; each also carries the road's height beside it. The game
+// stands the wall on the ground with its top 1 m above that road (src/barriers.ts).
 import proj4 from "proj4";
 import { existsSync } from "node:fs";
 
@@ -191,8 +192,8 @@ const CFG: Record<string, Way[]> = {
     { id: 471532694, note: "footprint wall 286 m round, right, 8-11.9 m out" },
   ],
 };
-// Height above the base by OSM barrier kind (m): typical, not surveyed.
-const HEIGHT: Record<string, number> = { guard_rail: 0.8, jersey_barrier: 0.8, wall: 1.0 };
+// Height of every barrier's top above the road beside it (m).
+const HEIGHT = 1.0; // every kind, like Monaco's walls (PO #491, #501; EM #499)
 
 const ID = process.argv[2] ?? "spa";
 const ways = CFG[ID];
@@ -250,6 +251,75 @@ function sampler(pos: number[], idx: number[]) {
 const onRibbon = sampler(lap.positions, lap.indices);
 const onTerrain = terrain ? sampler(terrain.positions, terrain.indices) : () => NaN;
 
+// The road beside each point (PO #491, EM #495, #497). Each point's candidates are the legs of the lap
+// passing within SEED_RANGE m (each leg's nearest section in plan), scored by 3D distance (so the
+// crossover's other deck scores badly). Along the line the cheapest sequence is chosen, with SWITCH m
+// added for each change of leg: a line follows one stretch of road, and changes leg only where it
+// really runs on past a hairpin onto the next one, never point by point. The reference is the height of
+// that section's road edge on the point's side (columns 1 and 5), averaged over ROAD_SMOOTH points
+// either side to ease the steps.
+const COLS = 7, LP: number[] = lap.positions, CP: number[] = lap.centerline.points, CD: number[] = lap.centerline.distance;
+const NS = CD.length, LAP_LEN: number = lap.centerline.length, ROAD_WINDOW = 20, ROAD_SMOOTH = 5, SEED_RANGE = 120, SWITCH = 20;
+const W = Math.ceil(ROAD_WINDOW / (LAP_LEN / NS));
+const plan2 = (k: number, x: number, z: number) => (CP[k * 3] - x) ** 2 + (CP[k * 3 + 2] - z) ** 2;
+const sameLeg = (a: number, b: number) => { const d = Math.abs(CD[a] - CD[b]); return Math.min(d, LAP_LEN - d) <= ROAD_WINDOW; };
+function roadRef(all: number[][], closed: boolean) {
+  // A footprint's ring repeats its first point last: match the unique points as a loop (EM #499).
+  const pts = closed ? all.slice(0, -1) : all, n = pts.length;
+  const cands = pts.map(([x, y, z]) => {
+    const d = Array.from({ length: NS }, (_, k) => plan2(k, x, z));
+    const out: { k: number; cost: number }[] = [];
+    for (let k = 0; k < NS; k++) {
+      if (d[k] > SEED_RANGE ** 2) continue;
+      let isMin = true;
+      for (let j = -W; j <= W && isMin; j++) if (j && d[(((k + j) % NS) + NS) % NS] < d[k]) isMin = false;
+      if (isMin) out.push({ k, cost: Math.sqrt(d[k] + (CP[k * 3 + 1] - y) ** 2) });
+    }
+    if (!out.length) throw new Error("no road within range of a barrier point");
+    return out;
+  });
+  const hop = (a: number, b: number) => (sameLeg(a, b) ? 0 : SWITCH);
+  // Cheapest path through the candidates (Viterbi), from a given start candidate (or any); for a loop,
+  // closing back to the start costs a change of leg too, and every start is tried.
+  const viterbi = (start: number | null) => {
+    let acc = cands[0].map((c, j) => (start === null || j === start ? c.cost : Infinity));
+    const back: number[][] = [[]];
+    for (let i = 1; i < n; i++) {
+      const prev = cands[i - 1], b: number[] = [];
+      acc = cands[i].map((c) => {
+        let best = Infinity, arg = 0;
+        prev.forEach((p, j) => { const v = acc[j] + hop(p.k, c.k); if (v < best) { best = v; arg = j; } });
+        b.push(arg);
+        return best + c.cost;
+      });
+      back.push(b);
+    }
+    const end = acc.map((v, j) => v + (start === null ? 0 : hop(cands[n - 1][j].k, cands[0][start].k)));
+    const pick: number[] = new Array(n);
+    pick[n - 1] = end.indexOf(Math.min(...end));
+    for (let i = n - 1; i > 0; i--) pick[i - 1] = back[i][pick[i]];
+    return { total: Math.min(...end), ks: pick.map((j, i) => cands[i][j].k) };
+  };
+  const { ks } = closed ? cands[0].map((_, j) => viterbi(j)).reduce((x, y) => (y.total < x.total ? y : x)) : viterbi(null);
+  let switches = 0;
+  for (let i = 1; i < n + (closed ? 1 : 0); i++) if (!sameLeg(ks[i - 1], ks[i % n])) switches++;
+  const edge = pts.map(([x, , z], i) => {
+    const a = (ks[i] * COLS + 1) * 3, b = (ks[i] * COLS + 5) * 3;
+    const da = (LP[a] - x) ** 2 + (LP[a + 2] - z) ** 2, db = (LP[b] - x) ** 2 + (LP[b + 2] - z) ** 2;
+    return da < db ? LP[a + 1] : LP[b + 1];
+  });
+  const ref = edge.map((_, i) => {
+    let sum = 0, cnt = 0;
+    for (let j = i - ROAD_SMOOTH; j <= i + ROAD_SMOOTH; j++) {
+      if (closed) { sum += edge[((j % n) + n) % n]; cnt++; } else if (j >= 0 && j < n) { sum += edge[j]; cnt++; }
+    }
+    return sum / cnt;
+  });
+  if (closed) ref.push(ref[0]); // the repeated closing point
+  const st = ks.map((k) => CD[k]);
+  return { ref, switches, from: Math.min(...st), to: Math.max(...st) };
+}
+
 const lines = [];
 for (const w of ways) {
   const el = osm.elements.find((e: any) => e.id === w.id);
@@ -272,10 +342,13 @@ for (const w of ways) {
   });
   if (missing) throw new Error(`way ${w.id}: ${missing} points off the baked surface`);
   const kind: string = el.tags.barrier;
-  const height = HEIGHT[kind] ?? 1.0;
+  const height = HEIGHT;
   let len = 0; for (let i = 1; i < g.length; i++) len += Math.hypot(g[i][0] - g[i - 1][0], g[i][1] - g[i - 1][1]);
   console.log(`way ${w.id} ${kind}: ${len.toFixed(0)} m, ${points.length} points (${fromRibbon} on the ribbon), ${height} m high`);
   // An area=yes way is the barrier's footprint (a closed ring), drawn as a solid block (EM #452).
+  const road = roadRef(points, el.tags.area === "yes");
+  points.forEach((q, i) => q.push(+road.ref[i].toFixed(2)));
+  console.log(`  road: follows ${road.from.toFixed(0)}-${road.to.toFixed(0)} m, ${road.switches} change(s) of leg`);
   lines.push({ osm: w.id, kind, height, ...(el.tags.area === "yes" ? { area: true } : {}), note: w.note, points });
 }
 const out = {
@@ -284,9 +357,9 @@ const out = {
     osmBase: osm.osm3s.timestamp_osm_base,
     notes: [
       "Each line is one OSM way, confirmed by hand against the aerial photo; endpoints and gaps as mapped.",
-      "Points densified to at most 2 m; y is the baked surface under the point (ribbon, else terrain), local frame as the lap.",
+      "Points densified to at most 2 m: [x, y, z, road], local frame as the lap; y is the baked surface under the point (ribbon, else terrain), road the height of the road edge beside it (one stretch of the lap per line, smoothed).",
       "A line with area: true is a footprint (closed ring, area=yes in OSM): a solid block over it, not a strip along it.",
-      `Heights by kind are typical, not surveyed: ${Object.entries(HEIGHT).map(([k, v]) => `${k} ${v} m`).join(", ")}; others 1.0 m.`,
+      `Every barrier's top is ${HEIGHT} m above the road beside it, kept 0.5-2 m above the ground under it (src/barriers.ts).`,
     ],
   },
   lines,

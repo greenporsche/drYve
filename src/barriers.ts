@@ -109,8 +109,13 @@ export function addBarriers(drawn: THREE.Object3D, world: RAPIER.World, track: T
 }
 
 // Real barrier lines (F7, EM #447): each line a free-standing strip THICK wide centred on its mapped
-// polyline, from SINK below the baked surface to its height above it, with both ends closed. One fixed
+// polyline, from SINK below the baked surface to its top (topOf below), with both ends closed. One fixed
 // trimesh for all lines, drawn and collided alike, with the same contact as the road-edge barriers.
+// A mapped wall's top (PO #491): its height above the road beside it (the bake's 4th value per point,
+// EM #495), kept between OUT_MIN and OUT_MAX above the ground it stands on, so a wall on a bank higher
+// than the road still shows and one in a dip below the road doesn't tower.
+const OUT_MIN = 0.5, OUT_MAX = 2; // m
+const topOf = (q: number[], h: number) => Math.min(Math.max(q[3] + h, q[1] + OUT_MIN), q[1] + OUT_MAX);
 export function addBarrierLines(drawn: THREE.Object3D, world: RAPIER.World, lines: BarrierLine[]) {
   const cPos: number[] = [], cIdx: number[] = [], dPos: number[] = [], dCol: number[] = [], dIdx: number[] = [];
   const FACE = new THREE.Color(0xb9bcbf), TOP = new THREE.Color(0x8d9094); // galvanised steel / concrete grey
@@ -145,11 +150,11 @@ export function addBarrierLines(drawn: THREE.Object3D, world: RAPIER.World, line
       const a = p[k], b = p[(k + 1) % n], tx = b[0] - a[0], tz = b[2] - a[2], tl = Math.hypot(tx, tz) || 1;
       // (tz, -tx) points out of a ring whose signed area in (x, z) is positive.
       const out = new THREE.Vector3(tz / tl, 0, -tx / tl).multiplyScalar(area2 > 0 ? 1 : -1);
-      quad([[a[0], a[1] - SINK, a[2]], [b[0], b[1] - SINK, b[2]], [b[0], b[1] + line.height, b[2]], [a[0], a[1] + line.height, a[2]]], out, FACE);
+      quad([[a[0], a[1] - SINK, a[2]], [b[0], b[1] - SINK, b[2]], [b[0], topOf(b, line.height), b[2]], [a[0], topOf(a, line.height), a[2]]], out, FACE);
     }
     const tris = THREE.ShapeUtils.triangulateShape(p.map((q) => new THREE.Vector2(q[0], q[2])), []);
     for (const [i, j, k] of tris) {
-      const v = [p[i], p[j], p[k]].map((q) => [q[0], q[1] + line.height, q[2]]);
+      const v = [p[i], p[j], p[k]].map((q) => [q[0], topOf(q, line.height), q[2]]);
       tri(v, TOP);
     }
   };
@@ -162,8 +167,9 @@ export function addBarrierLines(drawn: THREE.Object3D, world: RAPIER.World, line
       const a = p[Math.max(0, k - 1)], b = p[Math.min(n - 1, k + 1)];
       const tx = b[0] - a[0], tz = b[2] - a[2], tl = Math.hypot(tx, tz) || 1;
       const lx = tz / tl, lz = -tx / tl, h = THICK / 2;
-      return [[q[0] + lx * h, q[1] - SINK, q[2] + lz * h], [q[0] + lx * h, q[1] + line.height, q[2] + lz * h],
-        [q[0] - lx * h, q[1] + line.height, q[2] - lz * h], [q[0] - lx * h, q[1] - SINK, q[2] - lz * h]];
+      const top = topOf(q, line.height);
+      return [[q[0] + lx * h, q[1] - SINK, q[2] + lz * h], [q[0] + lx * h, top, q[2] + lz * h],
+        [q[0] - lx * h, top, q[2] - lz * h], [q[0] - lx * h, q[1] - SINK, q[2] - lz * h]];
     });
     for (let k = 0; k + 1 < n; k++) {
       const a = corners[k], b = corners[k + 1];

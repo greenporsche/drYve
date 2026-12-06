@@ -43,7 +43,7 @@ export let BARRIERS: Barriers | null = null;
 export let PAVED_SHOULDERS = false;
 // Real barrier lines near the circuit, where any are baked (F7: public/data/<id>-barriers.json): one per
 // confirmed OSM barrier way, points [x, y, z] on the baked surface; see src/barriers.ts.
-export interface BarrierLine { osm: number; kind: string; height: number; area?: boolean; points: [number, number, number][] }
+export interface BarrierLine { osm: number; kind: string; height: number; area?: boolean; points: [number, number, number, number][] } // [x, ground y, z, road y]
 export let BARRIER_LINES: BarrierLine[] = [];
 
 export async function loadCircuit() {
