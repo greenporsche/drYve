@@ -43,6 +43,7 @@ export class DrivingWorld {
     const groups = [...track.groups].sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name));
     this.ribbonMesh = addSurface(drawn, this.world, track.positions, track.indices, [m.road, m.shoulder], groups);
     // Surrounding ground: apron continuing the ribbon plus a coarse grid, collided like the road.
+    addDeckUnderside(drawn, track);
     this.terrainMesh = terrain ? addSurface(drawn, this.world, terrain.positions, terrain.indices, [m.apron, m.grid], terrain.groups) : null;
     this.kerbs = addKerbs(drawn, this.world, track, TURNS.map((t) => [t.in - 10, t.out + 10]));
     // The car starts on pole, 1 m above the first grid box, at rest; it holds still for its settle steps.
@@ -79,6 +80,36 @@ export class DrivingWorld {
   free() {
     this.world.free();
   }
+}
+
+// A crossing deck's underside and edges, drawn only (the ribbon is one-sided, so from the road below the
+// deck would vanish; nothing here is collided with): the deck's cross-sections copied DECK_DEPTH lower,
+// joined to the deck along both outer edges, seen from both sides.
+const DECK_DEPTH = 0.8; // m
+function addDeckUnderside(drawn: THREE.Object3D, track: Track) {
+  const ranges = track.meta.crossingDecks?.sections ?? [];
+  if (!ranges.length) return;
+  const p = track.positions, n = p.length / 3 / COLS, pos: number[] = [], idx: number[] = [];
+  for (const [a, b] of ranges) {
+    const secs: number[] = [];
+    for (let k = a; ; k = (k + 1) % n) { secs.push(k); if (k === b) break; }
+    const base = pos.length / 3, at = (s: number, c: number, low: number) => base + (s * COLS + c) * 2 + low;
+    for (const k of secs) for (let c = 0; c < COLS; c++) {
+      const v = (k * COLS + c) * 3;
+      pos.push(p[v], p[v + 1], p[v + 2], p[v], p[v + 1] - DECK_DEPTH, p[v + 2]);
+    }
+    for (let s = 0; s + 1 < secs.length; s++) {
+      for (let c = 0; c + 1 < COLS; c++) idx.push(at(s, c, 1), at(s + 1, c, 1), at(s, c + 1, 1), at(s, c + 1, 1), at(s + 1, c, 1), at(s + 1, c + 1, 1)); // underside
+      for (const c of [0, COLS - 1]) idx.push(at(s, c, 0), at(s + 1, c, 0), at(s, c, 1), at(s, c, 1), at(s + 1, c, 0), at(s + 1, c, 1)); // edge faces
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geometry.setIndex(idx);
+  geometry.computeVertexNormals();
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: 0x8c8a84, roughness: 0.9, side: THREE.DoubleSide }));
+  mesh.castShadow = true;
+  drawn.add(mesh);
 }
 
 // Whether (x, z) is between the road edges of the ribbon's nearest cross-section, searched within

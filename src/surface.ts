@@ -7,6 +7,8 @@ export interface Track {
     localOrigin: { height: number };
     elevationSource: { attribution: string; license: string };
     crossSlope: string;
+    // Cross-section index ranges (inclusive) of bridge decks over the circuit itself (Suzuka).
+    crossingDecks?: { sections: [number, number][] };
   };
   positions: Float32Array;
   indices: Uint32Array;
