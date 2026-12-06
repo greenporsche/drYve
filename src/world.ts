@@ -8,7 +8,7 @@ import { addKerbs } from './kerbs';
 import { gridSlot } from './startline';
 import { Car } from './car';
 import { LapTracker } from './lap';
-import { BARRIERS, TURNS, asset } from './circuit';
+import { BARRIERS, PAVED_SHOULDERS, TURNS, asset } from './circuit';
 import { ROAD_GROUPS, addBarriers, barrierLine } from './barriers';
 import type { Controls } from './controls';
 
@@ -66,7 +66,9 @@ export class DrivingWorld {
     // road-edge columns of the nearest baked cross-section ([shoulder, 5 road columns, shoulder]: the road
     // edges are columns 1 and 5, the centreline column 3). Searched near the lap tracker's place.
     this.car.ribbonHandle = this.ribbonMesh.userData.colliderHandle as number;
-    this.car.roadAt = (x, z) => roadAt(track, this.lap?.index ?? 0, x, z);
+    // Where the shoulders are street (PO #428, EM #432), every point on the ribbon is road; the surrounding
+    // terrain is still off-road (Car.isOffRoad only asks this for ribbon contacts).
+    this.car.roadAt = PAVED_SHOULDERS ? () => true : (x, z) => roadAt(track, this.lap?.index ?? 0, x, z);
     this.lap = new LapTracker(track);
     const p = this.car.body.translation();
     this.lap.update(p.x, p.z, 0); // the tracker starts at the car, before any step

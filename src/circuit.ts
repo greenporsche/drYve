@@ -39,6 +39,8 @@ export let SIM_TRACKING_MARGIN: number | undefined;
 // Solid barriers along both road edges, where the circuit has them (Monaco): see src/barriers.ts.
 export interface Barriers { offset: number; height: number; widen?: { side: 'left' | 'right'; from: number; to: number; offset: number; taper: number }[] }
 export let BARRIERS: Barriers | null = null;
+// The ribbon's shoulders are street (road grip), not grass, where the circuit says so (Monaco, PO #428).
+export let PAVED_SHOULDERS = false;
 
 export async function loadCircuit() {
   const c = await (await fetch(asset('circuit.json'))).json();
@@ -54,4 +56,5 @@ export async function loadCircuit() {
   TRACK_LIMIT = c.trackLimit;
   SIM_TRACKING_MARGIN = c.simTrackingMargin;
   BARRIERS = c.barriers ?? null;
+  PAVED_SHOULDERS = !!c.pavedShoulders;
 }

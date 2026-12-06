@@ -114,7 +114,6 @@ export class Car {
   resets = 0;
   private chassis: RAPIER.Collider;
   private rayGroups: number | undefined; // the wheels' ray casts see only these (set with barriers)
-  private pavedShoulders = false; // the whole ribbon is road (set with barriers: the strip up to the wall is street)
   kerbHandle = -1; // collider handle of the kerbs, set by main.ts
   // The ribbon collider (road plus shoulders) and a test for whether a point on it is on the road, between
   // the road edges (set by DrivingWorld).
@@ -243,8 +242,6 @@ export class Car {
     this.chassis.setCollisionGroups(CHASSIS_GROUPS);
     this.rayGroups = WHEEL_RAY_GROUPS;
     this.body.enableCcd(true);
-    // The strip between the road edge and the barrier is street, not grass (PO #428): road grip there.
-    this.pavedShoulders = true;
   }
 
   onGrid = true; // false after a track recovery, until the next grid reset
@@ -593,7 +590,7 @@ export class Car {
     const handle = this.vehicle.wheelGroundObject(i)?.handle;
     if (handle === this.kerbHandle) return false;
     if (handle !== this.ribbonHandle || !this.roadAt) return true;
-    return !this.pavedShoulders && !this.roadAt(at.x, at.z);
+    return !this.roadAt(at.x, at.z);
   }
 
   // Suspension compression per wheel: 0 = at rest length, 1 = max travel used up.

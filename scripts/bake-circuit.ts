@@ -17,7 +17,7 @@ type Guide = { source: string; turns: [string, string][]; numbering?: string };
 // Barriers along the road edges (src/barriers.ts): offset of the inner face outside the road edge, height
 // above it, and stretches where one side stands further out (full offset from+taper to to-taper).
 type Barriers = { offset: number; height: number; widen?: { side: "left" | "right"; from: number; to: number; offset: number; taper: number }[] };
-const CFG: Record<string, { name: string; short: string; bacinger: string; osm: string; roadWidth: number; trackLimit: number; guide?: Guide; simTrackingMargin?: number; startFinish?: { lonLat: [number, number]; source: string }; barriers?: Barriers }> = {
+const CFG: Record<string, { name: string; short: string; bacinger: string; osm: string; roadWidth: number; trackLimit: number; guide?: Guide; simTrackingMargin?: number; startFinish?: { lonLat: [number, number]; source: string }; barriers?: Barriers; pavedShoulders?: boolean }> = {
   "nurburgring-gp": {
     name: "Nürburgring Grand Prix circuit",
     short: "Nürburgring GP",
@@ -80,6 +80,8 @@ const CFG: Record<string, { name: string; short: string; bacinger: string; osm: 
     // Simulation level-5 line's tyres reach about 0.36 m past 1.4 m, so the wall stands 2.0 m out at
     // the apex, easing back to 1.4 m over stations 1,316-1,350.
     barriers: { offset: 1.4, height: 1.0, widen: [{ side: "left", from: 1316, to: 1350, offset: 2.0, taper: 6 }] },
+    // Street circuit: beyond the white line up to the barrier is still road, not grass (PO #428).
+    pavedShoulders: true,
     // The bacinger trace here starts near Casino, not on the line: use the relation's start-finish node.
     startFinish: { lonLat: [7.4212652, 43.7350269], source: "OSM relation 148194's start-finish node 4937755860" },
     // The classic corner names, matched to the detected corners by direction and angle in race order:
@@ -189,6 +191,7 @@ const out = {
   trackLimit: cfg.trackLimit,
   ...(cfg.simTrackingMargin ? { simTrackingMargin: cfg.simTrackingMargin } : {}),
   ...(cfg.barriers ? { barriers: cfg.barriers } : {}),
+  ...(cfg.pavedShoulders ? { pavedShoulders: true } : {}),
   notes: [
     cfg.guide
       ? cfg.guide.numbering
