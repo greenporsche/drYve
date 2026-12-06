@@ -72,6 +72,37 @@ async function start() {
   sun.shadow.camera.right = sun.shadow.camera.top = 40;
   sun.shadow.mapSize.set(2048, 2048);
   scene.add(sun, sun.target);
+  // The sun's shadow box follows the car (±40 m). Near a bridge deck over the circuit (Suzuka) it would
+  // clip the deck's shadow, which then grows as the car closes in (PO #469): within 180 m of a deck's
+  // midpoint (in plan) the box centres halfway between the car and the deck and widens to 40 m plus
+  // half their distance, so both stay inside it (EM #472, #473). The sun's direction is unchanged.
+  const SUN_OFFSET = new THREE.Vector3(-60, 120, 40), SHADOW_HALF = 40, DECK_NEAR = 180;
+  const deckMids = (track.meta.crossingDecks?.sections ?? []).map(([a, b]) => {
+    const c = track.centerline.points, m = new THREE.Vector3();
+    for (let k = a; k <= b; k++) m.add(new THREE.Vector3(c[k * 3], c[k * 3 + 1], c[k * 3 + 2]));
+    return m.divideScalar(b - a + 1);
+  });
+  const shadowCentre = new THREE.Vector3();
+  let shadowHalf = SHADOW_HALF;
+  const aimSun = (carAt: THREE.Vector3) => {
+    let half = SHADOW_HALF;
+    shadowCentre.copy(carAt);
+    for (const d of deckMids) {
+      if (Math.hypot(d.x - carAt.x, d.z - carAt.z) > DECK_NEAR) continue;
+      shadowCentre.copy(carAt).lerp(d, 0.5);
+      half = SHADOW_HALF + carAt.distanceTo(d) / 2;
+      break;
+    }
+    if (half !== shadowHalf) {
+      shadowHalf = half;
+      const cam = sun.shadow.camera;
+      cam.left = cam.bottom = -half;
+      cam.right = cam.top = half;
+      cam.updateProjectionMatrix();
+    }
+    sun.position.copy(shadowCentre).add(SUN_OFFSET);
+    sun.target.position.copy(shadowCentre);
+  };
 
   // Everything drawn in the world (road, ground, kerbs, paint, grid, supports, guide, car) hangs from
   // one parent so the stilts view can stretch heights (H) with a single transform; physics and the
@@ -643,8 +674,7 @@ async function start() {
     if (view.name === 'nose') camera.up.set(0, 1, 0).transformDirection(car.group.matrixWorld);
     else camera.up.set(0, 1, 0);
     camera.lookAt(camTarget);
-    sun.position.copy(carAt).add(new THREE.Vector3(-60, 120, 40));
-    sun.target.position.copy(carAt);
+    aimSun(carAt);
 
     const altitude = originH + trueY - 0.6;
     // Timing advanced once per frame, above, from the physics pose; the drawn (blended) pose is
