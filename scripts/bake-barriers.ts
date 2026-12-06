@@ -72,7 +72,7 @@ function sampler(pos: number[], idx: number[]) {
       const v = ((c[2] - a[2]) * (x - c[0]) + (a[0] - c[0]) * (z - c[2])) / d;
       if (u < -1e-6 || v < -1e-6 || u + v > 1 + 1e-6) continue;
       const y = u * a[1] + v * b[1] + (1 - u - v) * c[1];
-      if (!(y >= best)) best = Number.isNaN(best) ? y : Math.max(best, y);
+      if (Number.isNaN(best) || y > best) best = y; // the upper surface where triangles overlap (EM #458)
     }
     return best;
   };
