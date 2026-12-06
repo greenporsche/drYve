@@ -41,6 +41,10 @@ export interface Barriers { offset: number; height: number; widen?: { side: 'lef
 export let BARRIERS: Barriers | null = null;
 // The ribbon's shoulders are street (road grip), not grass, where the circuit says so (Monaco, PO #428).
 export let PAVED_SHOULDERS = false;
+// Real barrier lines near the circuit, where any are baked (F7: public/data/<id>-barriers.json): one per
+// confirmed OSM barrier way, points [x, y, z] on the baked surface; see src/barriers.ts.
+export interface BarrierLine { osm: number; kind: string; height: number; points: [number, number, number][] }
+export let BARRIER_LINES: BarrierLine[] = [];
 
 export async function loadCircuit() {
   const c = await (await fetch(asset('circuit.json'))).json();
@@ -57,4 +61,5 @@ export async function loadCircuit() {
   SIM_TRACKING_MARGIN = c.simTrackingMargin;
   BARRIERS = c.barriers ?? null;
   PAVED_SHOULDERS = !!c.pavedShoulders;
+  BARRIER_LINES = await fetch(asset('barriers.json')).then((r) => (r.ok ? r.json() : null)).then((b) => b?.lines ?? []).catch(() => []);
 }

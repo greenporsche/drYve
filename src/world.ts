@@ -8,8 +8,8 @@ import { addKerbs } from './kerbs';
 import { gridSlot } from './startline';
 import { Car } from './car';
 import { LapTracker } from './lap';
-import { BARRIERS, PAVED_SHOULDERS, TURNS, asset } from './circuit';
-import { ROAD_GROUPS, addBarriers, barrierLine } from './barriers';
+import { BARRIERS, BARRIER_LINES, PAVED_SHOULDERS, TURNS, asset } from './circuit';
+import { ROAD_GROUPS, addBarrierLines, addBarriers, barrierLine } from './barriers';
 import type { Controls } from './controls';
 
 export const PHYSICS_DT = 1 / 120;
@@ -50,18 +50,22 @@ export class DrivingWorld {
     if (tunnelGroups(this.ribbonMesh, track)) this.ribbonMesh.material = [m.road, m.shoulder, ...TUNNEL_MATERIALS];
     this.terrainMesh = terrain ? addSurface(drawn, this.world, terrain.positions, terrain.indices, [m.apron, m.grid], terrain.groups) : null;
     this.kerbs = addKerbs(drawn, this.world, track, TURNS.map((t) => [t.in - 10, t.out + 10]));
-    // Barriers (S6.2): the road colliders are tagged ROAD before the separate barrier/pad pair is added.
-    if (BARRIERS) {
+    // Barriers (S6.2, F7): the road colliders are tagged ROAD before the separate barrier/pad pair is
+    // added: road-edge barriers (Monaco) or real barrier lines (the others).
+    const walled = !!BARRIERS || BARRIER_LINES.length > 0;
+    if (walled) {
       for (const h of [this.ribbonMesh.userData.colliderHandle, this.terrainMesh?.userData.colliderHandle, this.kerbs.handle])
         if (h !== undefined) this.world.getCollider(h).setCollisionGroups(ROAD_GROUPS);
-      this.barrierHandle = addBarriers(drawn, this.world, track, BARRIERS, tunnelSections(track)).handle;
+      this.barrierHandle = BARRIERS
+        ? addBarriers(drawn, this.world, track, BARRIERS, tunnelSections(track)).handle
+        : addBarrierLines(drawn, this.world, BARRIER_LINES);
     }
     // The car starts on pole, 1 m above the first grid box, at rest; it holds still for its settle steps.
     const pole = gridSlot(track, 0);
     this.spawn = { pos: pole.pos.add(new THREE.Vector3(0, 1.0, 0)), yaw: pole.yaw };
     this.car = new Car(drawn, this.world, this.spawn, controls);
     this.car.kerbHandle = this.kerbs.handle;
-    if (BARRIERS) this.car.enableWallContact(this.world);
+    if (walled) this.car.enableWallContact(this.world);
     // Off-road classification (S1.14): a point on the ribbon is on the road when it lies between the
     // road-edge columns of the nearest baked cross-section ([shoulder, 5 road columns, shoulder]: the road
     // edges are columns 1 and 5, the centreline column 3). Searched near the lap tracker's place.

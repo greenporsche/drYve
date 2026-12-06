@@ -9,7 +9,7 @@
 // chassis and the wheels' ray casts see only ROAD, so road handling is what it was.
 import * as THREE from 'three/webgpu';
 import RAPIER from '@dimforge/rapier3d-compat';
-import type { Barriers } from './circuit';
+import type { BarrierLine, Barriers } from './circuit';
 import type { Track } from './surface';
 
 const COLS = 7; // baked cross-section: [left shoulder, 5 road columns, right shoulder]
@@ -106,4 +106,61 @@ export function addBarriers(drawn: THREE.Object3D, world: RAPIER.World, track: T
   mesh.receiveShadow = true;
   drawn.add(mesh);
   return { line, handle: collider.handle };
+}
+
+// Real barrier lines (F7, EM #447): each line a free-standing strip THICK wide centred on its mapped
+// polyline, from SINK below the baked surface to its height above it, with both ends closed. One fixed
+// trimesh for all lines, drawn and collided alike, with the same contact as the road-edge barriers.
+export function addBarrierLines(drawn: THREE.Object3D, world: RAPIER.World, lines: BarrierLine[]) {
+  const cPos: number[] = [], cIdx: number[] = [], dPos: number[] = [], dCol: number[] = [], dIdx: number[] = [];
+  const FACE = new THREE.Color(0xb9bcbf), TOP = new THREE.Color(0x8d9094); // galvanised steel / concrete grey
+  const quad = (q: number[][], out: THREE.Vector3, col: THREE.Color) => {
+    const A = new THREE.Vector3(...q[0]), B = new THREE.Vector3(...q[1]), C = new THREE.Vector3(...q[2]);
+    const order = B.sub(A).cross(C.sub(A)).dot(out) >= 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
+    let base = cPos.length / 3;
+    for (const v of q) cPos.push(...v);
+    cIdx.push(...order.map((j) => base + j));
+    base = dPos.length / 3;
+    for (const v of q) { dPos.push(...v); dCol.push(col.r, col.g, col.b); }
+    dIdx.push(...order.map((j) => base + j));
+  };
+  for (const line of lines) {
+    const p = line.points, n = p.length;
+    // Per point: the unit normal to the left of the line (mitred at joints), and its four corners
+    // (left foot, left top, right top, right foot).
+    const corners = p.map((q, k) => {
+      const a = p[Math.max(0, k - 1)], b = p[Math.min(n - 1, k + 1)];
+      const tx = b[0] - a[0], tz = b[2] - a[2], tl = Math.hypot(tx, tz) || 1;
+      const lx = tz / tl, lz = -tx / tl, h = THICK / 2;
+      return [[q[0] + lx * h, q[1] - SINK, q[2] + lz * h], [q[0] + lx * h, q[1] + line.height, q[2] + lz * h],
+        [q[0] - lx * h, q[1] + line.height, q[2] - lz * h], [q[0] - lx * h, q[1] - SINK, q[2] - lz * h]];
+    });
+    for (let k = 0; k + 1 < n; k++) {
+      const a = corners[k], b = corners[k + 1];
+      const tx = p[k + 1][0] - p[k][0], tz = p[k + 1][2] - p[k][2], tl = Math.hypot(tx, tz) || 1;
+      const left = new THREE.Vector3(tz / tl, 0, -tx / tl);
+      quad([a[0], b[0], b[1], a[1]], left, FACE);
+      quad([a[1], b[1], b[2], a[2]], new THREE.Vector3(0, 1, 0), TOP);
+      quad([a[2], b[2], b[3], a[3]], left.clone().negate(), FACE);
+    }
+    const dir = (k: number, j: number) => new THREE.Vector3(p[j][0] - p[k][0], 0, p[j][2] - p[k][2]).normalize();
+    quad(corners[0], dir(1, 0), FACE); // the ends, facing away along the line
+    quad(corners[n - 1], dir(n - 2, n - 1), FACE);
+  }
+  const collider = world.createCollider(
+    RAPIER.ColliderDesc.trimesh(new Float32Array(cPos), new Uint32Array(cIdx), RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES)
+      .setFriction(WALL_FRICTION)
+      .setRestitution(WALL_RESTITUTION)
+      .setCollisionGroups(WALL_GROUPS),
+  );
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(dPos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(dCol, 3));
+  g.setIndex(dIdx);
+  g.computeVertexNormals();
+  const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }));
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  drawn.add(mesh);
+  return collider.handle;
 }
