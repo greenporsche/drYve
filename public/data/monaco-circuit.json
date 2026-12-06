@@ -156,10 +156,24 @@
   "roadWidth": 10,
   "trackLimit": 6.2,
   "simTrackingMargin": 0.8,
+  "barriers": {
+    "offset": 1.4,
+    "height": 1,
+    "widen": [
+      {
+        "side": "left",
+        "from": 1316,
+        "to": 1350,
+        "offset": 2,
+        "taper": 6
+      }
+    ]
+  },
   "notes": [
     "Corners found from centerline curvature (20); names from classic Circuit de Monaco corner names, matched in race order and numbered 1-20 in race order from the control line, not the FIA turn numbering; osmName is the OSM way name where one exists.",
     "Control (start/finish) line at station 68 m: OSM relation 148194's start-finish node 4937755860 (0.7 m from ours). Start line (grid front) assumed 100 m after it, so the grid sits past the control line as at Spa.",
     "Sector lines split the lap into approximate thirds (official sector points not sourced).",
+    "Barriers: both sides of the whole lap, inner face 1.4 m outside the road edge and 1 m high (an assumption, not surveyed barrier lines); set further out where the autopilot's line needs the room (left 2 m at 1316-1350 m).",
     "Road width 10 m and track limit 6.2 m from the centerline (car centre) are assumptions, as at Spa; the real width varies."
   ]
 }

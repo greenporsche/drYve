@@ -8,7 +8,8 @@ import { addKerbs } from './kerbs';
 import { gridSlot } from './startline';
 import { Car } from './car';
 import { LapTracker } from './lap';
-import { TURNS, asset } from './circuit';
+import { BARRIERS, TURNS, asset } from './circuit';
+import { ROAD_GROUPS, addBarriers, barrierLine } from './barriers';
 import type { Controls } from './controls';
 
 export const PHYSICS_DT = 1 / 120;
@@ -30,6 +31,7 @@ export class DrivingWorld {
   readonly terrainMesh: THREE.Mesh | null;
   readonly kerbs: ReturnType<typeof addKerbs>;
   readonly spawn: { pos: THREE.Vector3; yaw: number }; // the pole slot, 1 m up
+  readonly barrierHandle: number | null = null; // the barriers' collider, where the circuit has them
   tick = 0; // fixed steps since the world was built
 
   // drawn: the parent the meshes hang from (the browser's scene group; any group headless).
@@ -44,15 +46,22 @@ export class DrivingWorld {
     this.ribbonMesh = addSurface(drawn, this.world, track.positions, track.indices, [m.road, m.shoulder], groups);
     // Surrounding ground: apron continuing the ribbon plus a coarse grid, collided like the road.
     addDeckUnderside(drawn, track);
-    addTunnels(drawn, track);
+    addTunnels(drawn, track, BARRIERS ? barrierLine(track, BARRIERS) : null);
     if (tunnelGroups(this.ribbonMesh, track)) this.ribbonMesh.material = [m.road, m.shoulder, ...TUNNEL_MATERIALS];
     this.terrainMesh = terrain ? addSurface(drawn, this.world, terrain.positions, terrain.indices, [m.apron, m.grid], terrain.groups) : null;
     this.kerbs = addKerbs(drawn, this.world, track, TURNS.map((t) => [t.in - 10, t.out + 10]));
+    // Barriers (S6.2): the road colliders are tagged ROAD before the separate barrier/pad pair is added.
+    if (BARRIERS) {
+      for (const h of [this.ribbonMesh.userData.colliderHandle, this.terrainMesh?.userData.colliderHandle, this.kerbs.handle])
+        if (h !== undefined) this.world.getCollider(h).setCollisionGroups(ROAD_GROUPS);
+      this.barrierHandle = addBarriers(drawn, this.world, track, BARRIERS, tunnelSections(track)).handle;
+    }
     // The car starts on pole, 1 m above the first grid box, at rest; it holds still for its settle steps.
     const pole = gridSlot(track, 0);
     this.spawn = { pos: pole.pos.add(new THREE.Vector3(0, 1.0, 0)), yaw: pole.yaw };
     this.car = new Car(drawn, this.world, this.spawn, controls);
     this.car.kerbHandle = this.kerbs.handle;
+    if (BARRIERS) this.car.enableWallContact(this.world);
     // Off-road classification (S1.14): a point on the ribbon is on the road when it lies between the
     // road-edge columns of the nearest baked cross-section ([shoulder, 5 road columns, shoulder]: the road
     // edges are columns 1 and 5, the centreline column 3). Searched near the lap tracker's place.
@@ -123,7 +132,14 @@ function addDeckUnderside(drawn: THREE.Object3D, track: Track) {
 const TUNNEL_HEIGHT = 5.5; // m
 const TUNNEL_ROAD = new THREE.Color(0x2e3034), TUNNEL_SHOULDER = new THREE.Color(0x3b3a37);
 const TUNNEL_WALL = new THREE.Color(0x56534d), TUNNEL_ROOF = new THREE.Color(0x2a2926);
-function addTunnels(drawn: THREE.Object3D, track: Track) {
+// The sections inside a tunnel.
+function tunnelSections(track: Track) {
+  const n = track.positions.length / 3 / COLS, inTunnel = new Set<number>();
+  for (const [a, b] of track.meta.tunnels?.sections ?? []) for (let k = a; ; k = (k + 1) % n) { inTunnel.add(k); if (k === b) break; }
+  return inTunnel;
+}
+// line: with barriers, the side walls stand on the barriers' inner faces (and the roof spans between).
+function addTunnels(drawn: THREE.Object3D, track: Track, line: ReturnType<typeof barrierLine> | null) {
   const ranges = track.meta.tunnels?.sections ?? [];
   if (!ranges.length) return;
   const p = track.positions, n = p.length / 3 / COLS;
@@ -136,8 +152,13 @@ function addTunnels(drawn: THREE.Object3D, track: Track) {
     const roof: number[][] = [], wall: number[][] = [];
     for (const k of secs) {
       const top = p[(k * COLS + (COLS >> 1)) * 3 + 1] + TUNNEL_HEIGHT, at = (c: number) => (k * COLS + c) * 3;
-      roof.push(Array.from({ length: COLS }, (_, c) => put(shell, p[at(c)], top, p[at(c) + 2], TUNNEL_ROOF)));
-      wall.push([0, COLS - 1].flatMap((c) => [put(shell, p[at(c)], top, p[at(c) + 2], TUNNEL_WALL), put(shell, p[at(c)], p[at(c) + 1], p[at(c) + 2], TUNNEL_WALL)]));
+      // Each side's wall foot: the ribbon's outer edge, or the barrier's inner face.
+      const foot = (i: number) => (line ? line[k][i] : { x: p[at(i ? COLS - 1 : 0)], y: p[at(i ? COLS - 1 : 0) + 1], z: p[at(i ? COLS - 1 : 0) + 2] });
+      roof.push(Array.from({ length: COLS }, (_, c) => {
+        const q = c === 0 ? foot(0) : c === COLS - 1 ? foot(1) : { x: p[at(c)], z: p[at(c) + 2] };
+        return put(shell, q.x, top, q.z, TUNNEL_ROOF);
+      }));
+      wall.push([0, 1].flatMap((i) => { const q = foot(i); return [put(shell, q.x, top, q.z, TUNNEL_WALL), put(shell, q.x, q.y - 0.6, q.z, TUNNEL_WALL)]; }));
     }
     for (let s = 0; s + 1 < secs.length; s++) {
       for (let c = 0; c + 1 < COLS; c++) shell.idx.push(roof[s][c], roof[s + 1][c], roof[s][c + 1], roof[s][c + 1], roof[s + 1][c], roof[s + 1][c + 1]);
@@ -163,8 +184,7 @@ export const TUNNEL_MATERIALS: THREE.Material[] = [new THREE.MeshBasicMaterial({
 function tunnelGroups(mesh: THREE.Mesh, track: Track) {
   const ranges = track.meta.tunnels?.sections ?? [];
   if (!ranges.length) return false;
-  const n = track.positions.length / 3 / COLS, inTunnel = new Set<number>();
-  for (const [a, b] of ranges) for (let k = a; ; k = (k + 1) % n) { inTunnel.add(k); if (k === b) break; }
+  const inTunnel = tunnelSections(track);
   const g = mesh.geometry, idx = g.getIndex()!, old = [...g.groups];
   g.clearGroups();
   for (const grp of old) {

@@ -3,6 +3,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import type { Controls } from './controls';
 import { buildBodywork } from './bodywork';
 import { CAR } from './carconfig';
+import { CHASSIS_GROUPS, PAD_GROUPS, WALL_FRICTION, WALL_RESTITUTION, WHEEL_RAY_GROUPS } from './barriers';
 
 // Chassis-local axes: +Z forward, +Y up, +X left (axle -X gives forward = up × axle = +Z).
 const HALF = { x: 0.5, y: 0.25, z: 2.5 };
@@ -111,6 +112,8 @@ export class Car {
   private prevQuat = new THREE.Quaternion();
   private snapVisuals = true;
   resets = 0;
+  private chassis: RAPIER.Collider;
+  private rayGroups: number | undefined; // the wheels' ray casts see only these (set with barriers)
   kerbHandle = -1; // collider handle of the kerbs, set by main.ts
   // The ribbon collider (road plus shoulders) and a test for whether a point on it is on the road, between
   // the road edges (set by DrivingWorld).
@@ -148,7 +151,7 @@ export class Car {
         // let the tyre forces roll the car over at speed (e.g. through Raidillon at 315 km/h).
         .setAdditionalMassProperties(CHASSIS_MASS, { x: 0, y: COM_Y, z: 0 }, { x: 1578, y: 1625, z: 78 }, { x: 0, y: 0, z: 0, w: 1 }),
     );
-    world.createCollider(
+    this.chassis = world.createCollider(
       // Chassis body for collisions only (the wheels are ray casts). Rounded and slightly thinner so
       // its floor rides over slope breaks, frictionless (MIN combine) so bottoming out slides rather
       // than stopping the car dead, and mass pinned to the original 750 kg box so handling is unchanged.
@@ -218,6 +221,27 @@ export class Car {
       this.wheels.push(pivot);
     }
     this.reset();
+  }
+
+  // Barriers (S6.2, EM #402): a massless rounded box over the tyre envelope (the tyres reach 1.125 m from
+  // the centreline, the chassis box only 0.5 m), centred 0.22 m below the chassis origin (near the centre
+  // of mass, so a wall's push hardly rolls or pitches the car) and below the 1 m barrier top. It touches
+  // only barriers; the chassis and the wheel rays keep to the road colliders. Friction 0.34 and
+  // restitution 0.03 from the EM's contact prototype (#404); CCD against fast hits.
+  enableWallContact(world: RAPIER.World) {
+    const R = 0.15, half = { x: 0.95 + WIDTH / 2, y: 0.25, z: HALF.z };
+    world.createCollider(
+      RAPIER.ColliderDesc.roundCuboid(half.x - R, half.y - R, half.z - R, R)
+        .setTranslation(0, -0.22, 0)
+        .setMass(0)
+        .setFriction(WALL_FRICTION)
+        .setRestitution(WALL_RESTITUTION)
+        .setCollisionGroups(PAD_GROUPS),
+      this.body,
+    );
+    this.chassis.setCollisionGroups(CHASSIS_GROUPS);
+    this.rayGroups = WHEEL_RAY_GROUPS;
+    this.body.enableCcd(true);
   }
 
   onGrid = true; // false after a track recovery, until the next grid reset
@@ -364,7 +388,7 @@ export class Car {
       if (at) this.body.applyImpulseAtPoint({ x: 0, y: phase * kick, z: 0 }, at, true);
     }
 
-    this.vehicle.updateVehicle(dt);
+    this.vehicle.updateVehicle(dt, undefined, this.rayGroups);
     // Same-step reconciliation: the spin update assumed the road pushed back with the requested force;
     // Rapier's combined friction clamp may have delivered less. Give the wheel the difference now, so
     // its angular momentum balances the impulse actually applied: I dw = (Td - Tb) dt - R J_delivered.

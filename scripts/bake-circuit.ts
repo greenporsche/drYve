@@ -14,7 +14,10 @@ const ID = process.argv[2] ?? "nurburgring-gp";
 // detected corner can span two official turns, e.g. "8-9"). Checked against the OSM-named corners
 // (Ford-Kurve, Michael-Schumacher-S, the chicane) so the detected order lines up with the guide's.
 type Guide = { source: string; turns: [string, string][]; numbering?: string };
-const CFG: Record<string, { name: string; short: string; bacinger: string; osm: string; roadWidth: number; trackLimit: number; guide?: Guide; simTrackingMargin?: number; startFinish?: { lonLat: [number, number]; source: string } }> = {
+// Barriers along the road edges (src/barriers.ts): offset of the inner face outside the road edge, height
+// above it, and stretches where one side stands further out (full offset from+taper to to-taper).
+type Barriers = { offset: number; height: number; widen?: { side: "left" | "right"; from: number; to: number; offset: number; taper: number }[] };
+const CFG: Record<string, { name: string; short: string; bacinger: string; osm: string; roadWidth: number; trackLimit: number; guide?: Guide; simTrackingMargin?: number; startFinish?: { lonLat: [number, number]; source: string }; barriers?: Barriers }> = {
   "nurburgring-gp": {
     name: "Nürburgring Grand Prix circuit",
     short: "Nürburgring GP",
@@ -72,6 +75,11 @@ const CFG: Record<string, { name: string; short: string; bacinger: string; osm: 
     // 95%): at 90% level 5 runs wide out of Massenet. At 85% and 80% levels 1-5 each drove five
     // consecutive valid laps, standing and flying; 80% keeps a step of headroom, as at Suzuka.
     simTrackingMargin: 0.8,
+    // Solid barriers both sides of the whole lap (PO #399, EM #402, #403): inner face 1.4 m outside the
+    // road edge (clear of the 1.2 m kerbs), 1 m high. At the inside of the Grand Hotel Hairpin (left) the
+    // Simulation level-5 line's tyres reach about 0.36 m past 1.4 m, so the wall stands 2.0 m out at
+    // the apex, easing back to 1.4 m over stations 1,316-1,350.
+    barriers: { offset: 1.4, height: 1.0, widen: [{ side: "left", from: 1316, to: 1350, offset: 2.0, taper: 6 }] },
     // The bacinger trace here starts near Casino, not on the line: use the relation's start-finish node.
     startFinish: { lonLat: [7.4212652, 43.7350269], source: "OSM relation 148194's start-finish node 4937755860" },
     // The classic corner names, matched to the detected corners by direction and angle in race order:
@@ -180,6 +188,7 @@ const out = {
   roadWidth: cfg.roadWidth,
   trackLimit: cfg.trackLimit,
   ...(cfg.simTrackingMargin ? { simTrackingMargin: cfg.simTrackingMargin } : {}),
+  ...(cfg.barriers ? { barriers: cfg.barriers } : {}),
   notes: [
     cfg.guide
       ? cfg.guide.numbering
@@ -188,6 +197,7 @@ const out = {
       : `Corners found from centerline curvature (${turns.length}), numbered in race order from the control line and named after the OSM way they sit on where it has a name; not the official FIA turn numbering.`,
     `Control (start/finish) line at station ${CONTROL} m: ${cfg.startFinish ? cfg.startFinish.source : `first point of the bacinger/f1-circuits ${cfg.bacinger} centerline`} (${sf.d.toFixed(1)} m from ours). Start line (grid front) assumed ${START_AHEAD} m after it, so the grid sits past the control line as at Spa.`,
     "Sector lines split the lap into approximate thirds (official sector points not sourced).",
+    ...(cfg.barriers ? [`Barriers: both sides of the whole lap, inner face ${cfg.barriers.offset} m outside the road edge and ${cfg.barriers.height} m high (an assumption, not surveyed barrier lines)${cfg.barriers.widen?.length ? `; set further out where the autopilot's line needs the room (${cfg.barriers.widen.map((w) => `${w.side} ${w.offset} m at ${w.from}-${w.to} m`).join(", ")})` : ""}.`] : []),
     `Road width ${cfg.roadWidth} m and track limit ${cfg.trackLimit} m from the centerline (car centre) are assumptions, as at Spa; the real width varies.`,
   ],
 };

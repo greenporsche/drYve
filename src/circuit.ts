@@ -36,6 +36,9 @@ export let TRACK_LIMIT = 7.2; // m from the centerline (car centre) before a lap
 // Simulation speed planner's share of the lateral envelope on this circuit, when it differs from the
 // car's (CarLimits.trackingMargin): a bigger reserve where quick direction changes need it (Suzuka).
 export let SIM_TRACKING_MARGIN: number | undefined;
+// Solid barriers along both road edges, where the circuit has them (Monaco): see src/barriers.ts.
+export interface Barriers { offset: number; height: number; widen?: { side: 'left' | 'right'; from: number; to: number; offset: number; taper: number }[] }
+export let BARRIERS: Barriers | null = null;
 
 export async function loadCircuit() {
   const c = await (await fetch(asset('circuit.json'))).json();
@@ -50,4 +53,5 @@ export async function loadCircuit() {
   ROAD_WIDTH = c.roadWidth;
   TRACK_LIMIT = c.trackLimit;
   SIM_TRACKING_MARGIN = c.simTrackingMargin;
+  BARRIERS = c.barriers ?? null;
 }

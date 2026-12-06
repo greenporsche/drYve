@@ -1,0 +1,106 @@
+// Solid barriers along both road edges (S6.2, PO #399, EM #402, #403), where the circuit has them
+// (Monaco): a 0.4 m thick wall whose inner face stands a set distance outside the baked road edge
+// (columns 1 and 5) and rises a set height above it, the whole way round. The same strip is drawn and
+// collided (one fixed trimesh, internal edges fixed by Rapier). Inside a tunnel the tunnel's own side
+// walls stand on the same line (src/world.ts), so the barrier there is collided but not drawn.
+//
+// Collision groups (only in a world with barriers): the road colliders are ROAD; the barriers collide
+// only with the car's wall pad (a massless rounded box over its tyre envelope, src/car.ts), and the
+// chassis and the wheels' ray casts see only ROAD, so road handling is what it was.
+import * as THREE from 'three/webgpu';
+import RAPIER from '@dimforge/rapier3d-compat';
+import type { Barriers } from './circuit';
+import type { Track } from './surface';
+
+const COLS = 7; // baked cross-section: [left shoulder, 5 road columns, right shoulder]
+const THICK = 0.4; // m
+const SINK = 0.6; // m: the wall's foot below the road edge height, so no gap opens where the ground dips
+const G_ROAD = 0x0001, G_WALL = 0x0002, G_PAD = 0x0004, G_CHASSIS = 0x0008;
+// Pad-on-barrier contact (both colliders carry them, so Rapier's average combine gives these): EM #404.
+export const WALL_FRICTION = 0.34, WALL_RESTITUTION = 0.03;
+const groups = (member: number, filter: number) => (member << 16) | filter;
+export const ROAD_GROUPS = groups(G_ROAD, 0xffff);
+export const CHASSIS_GROUPS = groups(G_CHASSIS, G_ROAD);
+export const PAD_GROUPS = groups(G_PAD, G_WALL);
+export const WHEEL_RAY_GROUPS = groups(G_ROAD, G_ROAD);
+const WALL_GROUPS = groups(G_WALL, G_PAD);
+
+// Offset of one side's inner face outside the road edge at a station: the base offset, raised to a
+// widened stretch's offset between from + taper and to - taper and eased (cosine) over the tapers.
+function offsetAt(cfg: Barriers, side: 'left' | 'right', s: number) {
+  let off = cfg.offset;
+  for (const w of cfg.widen ?? []) {
+    if (w.side !== side || s <= w.from || s >= w.to) continue;
+    const t = Math.min(1, (s - w.from) / w.taper, (w.to - s) / w.taper);
+    off = Math.max(off, cfg.offset + (w.offset - cfg.offset) * (0.5 - 0.5 * Math.cos(Math.PI * t)));
+  }
+  return off;
+}
+
+// Per section and side (0 left, 1 right): the inner face's foot point at road-edge height, and the
+// outward unit vector (from the road edge toward that side's shoulder).
+export function barrierLine(track: Track, cfg: Barriers) {
+  const p = track.positions, n = p.length / 3 / COLS, d = track.centerline.distance;
+  const line: { x: number; y: number; z: number; ox: number; oz: number }[][] = [];
+  for (let k = 0; k < n; k++) {
+    line.push((['left', 'right'] as const).map((side, i) => {
+      const e = (k * COLS + (i ? COLS - 2 : 1)) * 3, o = (k * COLS + (i ? COLS - 1 : 0)) * 3;
+      const dx = p[o] - p[e], dz = p[o + 2] - p[e + 2], len = Math.hypot(dx, dz);
+      const off = offsetAt(cfg, side, d[k]), f = Math.min(1, off / len);
+      return { x: p[e] + (dx / len) * off, y: p[e + 1] + (p[o + 1] - p[e + 1]) * f, z: p[e + 2] + (dz / len) * off, ox: dx / len, oz: dz / len };
+    }));
+  }
+  return line;
+}
+
+export function addBarriers(drawn: THREE.Object3D, world: RAPIER.World, track: Track, cfg: Barriers, tunnels: Set<number>) {
+  const line = barrierLine(track, cfg), n = line.length;
+  // Collider: per section and side four corners (inner foot, inner top, outer top, outer foot); the
+  // inner face, top and outer face between consecutive sections, wound so normals point out of the wall.
+  const cPos: number[] = [], cIdx: number[] = [];
+  const corner = (k: number, i: number) => {
+    const q = line[k][i];
+    return [[q.x, q.y - SINK, q.z], [q.x, q.y + cfg.height, q.z], [q.x + q.ox * THICK, q.y + cfg.height, q.z + q.oz * THICK], [q.x + q.ox * THICK, q.y - SINK, q.z + q.oz * THICK]];
+  };
+  for (let k = 0; k < n; k++) for (let i = 0; i < 2; i++) for (const c of corner(k, i)) cPos.push(...c);
+  const vi = (k: number, i: number, c: number) => ((k % n) * 2 + i) * 4 + c;
+  const tri = (a: number, b: number, c: number, out: THREE.Vector3) => {
+    const A = new THREE.Vector3().fromArray(cPos, a * 3), B = new THREE.Vector3().fromArray(cPos, b * 3), C = new THREE.Vector3().fromArray(cPos, c * 3);
+    const nrm = B.sub(A).cross(C.sub(A));
+    return nrm.dot(out) >= 0 ? [a, b, c] : [a, c, b];
+  };
+  // Drawn: separate vertices per face (flat-shaded faces), outside tunnels only.
+  const dPos: number[] = [], dCol: number[] = [], dIdx: number[] = [];
+  const FACE = new THREE.Color(0xd2d3cf), TOP = new THREE.Color(0x9b2a2a);
+  for (let k = 0; k < n; k++) for (let i = 0; i < 2; i++) {
+    const a = corner(k, i), b = corner((k + 1) % n, i), q = line[k][i];
+    const outward = new THREE.Vector3(q.ox, 0, q.oz);
+    // [corner pair, normal direction out of the solid]: inner face (toward the road), top, outer face.
+    const faces: [number, number, THREE.Vector3, THREE.Color][] = [[0, 1, outward.clone().negate(), FACE], [1, 2, new THREE.Vector3(0, 1, 0), TOP], [2, 3, outward, FACE]];
+    for (const [c0, c1, out, col] of faces) {
+      cIdx.push(...tri(vi(k, i, c0), vi(k + 1, i, c0), vi(k + 1, i, c1), out), ...tri(vi(k, i, c0), vi(k + 1, i, c1), vi(k, i, c1), out));
+      if (tunnels.has(k) && tunnels.has((k + 1) % n)) continue;
+      const base = dPos.length / 3;
+      for (const v of [a[c0], b[c0], b[c1], a[c1]]) { dPos.push(...v); dCol.push(col.r, col.g, col.b); }
+      const A = new THREE.Vector3(...a[c0]), B = new THREE.Vector3(...b[c0]), C = new THREE.Vector3(...b[c1]);
+      const up = B.sub(A).cross(C.sub(A)).dot(out) >= 0;
+      dIdx.push(...(up ? [base, base + 1, base + 2, base, base + 2, base + 3] : [base, base + 2, base + 1, base, base + 3, base + 2]));
+    }
+  }
+  const collider = world.createCollider(
+    RAPIER.ColliderDesc.trimesh(new Float32Array(cPos), new Uint32Array(cIdx), RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES)
+      .setFriction(WALL_FRICTION)
+      .setRestitution(WALL_RESTITUTION)
+      .setCollisionGroups(WALL_GROUPS),
+  );
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(dPos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(dCol, 3));
+  g.setIndex(dIdx);
+  g.computeVertexNormals();
+  const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }));
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  drawn.add(mesh);
+  return { line, handle: collider.handle };
+}
