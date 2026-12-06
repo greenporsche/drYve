@@ -13,8 +13,9 @@ const RAW = "data/raw/ign";
 const UA = { "User-Agent": "dryve-bake/0.1" };
 export const IGN_WMS = "https://data.geopf.fr/wms-r";
 export const IGN_LICENCE = "Licence Ouverte / Open Licence 2.0 (Etalab)";
-export const IGN_ATTRIBUTION = "Elevation and aerial photo: © IGN (RGE ALTI, BD ORTHO), Licence Ouverte 2.0";
+export const IGN_ATTRIBUTION = "Elevation and aerial photo: © IGN (RGE ALTI, BD ORTHO)"; // the game adds the licence
 export const IGN_DEM_LAYER = "ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES";
+export const IGN_DSM_LAYER = "ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES.MNS"; // surface model: tree tops and roofs
 export const IGN_PHOTO_LAYER = "ORTHOIMAGERY.ORTHOPHOTOS";
 
 // RGF93 v1 / Lambert-93.
@@ -46,13 +47,13 @@ export async function ignGetMap(layer: string, format: string, ext: string, minE
 
 // RGE ALTI heights over a box of Lambert-93 (metres): bilinear between 1 m cell centres, read in
 // 500 m tiles on a 500 m grid. NaN where IGN has no value (the sea).
-export async function ignDem(minE: number, minN: number, maxE: number, maxN: number) {
+export async function ignDem(minE: number, minN: number, maxE: number, maxN: number, layer = IGN_DEM_LAYER) {
   const T = 500, RES = 1, PX = T / RES;
   const e0 = Math.floor(minE / T) * T, n0 = Math.floor(minN / T) * T, e1 = Math.ceil(maxE / T) * T, n1 = Math.ceil(maxN / T) * T;
   const W = (e1 - e0) / RES, H = (n1 - n0) / RES, grid = new Float32Array(W * H).fill(NaN);
   let tiles = 0;
   for (let e = e0; e < e1; e += T) for (let n = n0; n < n1; n += T) {
-    const path = await ignGetMap(IGN_DEM_LAYER, "image/x-bil;bits=32", "bil", e, n, e + T, n + T, PX, PX);
+    const path = await ignGetMap(layer, "image/x-bil;bits=32", "bil", e, n, e + T, n + T, PX, PX);
     const v = new Float32Array(await Bun.file(path).arrayBuffer());
     const c0 = (e - e0) / RES, r0 = (n1 - n - T) / RES; // tile's first column, and its top row (north first)
     for (let r = 0; r < PX; r++) for (let c = 0; c < PX; c++) {
@@ -63,7 +64,7 @@ export async function ignDem(minE: number, minN: number, maxE: number, maxN: num
     }
     tiles++;
   }
-  console.log(`rge alti: ${tiles} tiles of ${T} m at ${RES} m`);
+  console.log(`${layer}: ${tiles} tiles of ${T} m at ${RES} m`);
   const px = (c: number, r: number) => (c < 0 || r < 0 || c >= W || r >= H ? NaN : grid[r * W + c]);
   const sample = (e: number, n: number): number => {
     const gx = (e - e0) / RES - 0.5, gy = (n1 - n) / RES - 0.5; // cell centres at .5

@@ -8,6 +8,7 @@ import { mkdirSync } from "node:fs";
 import proj4 from "proj4";
 import jpeg from "jpeg-js";
 import { gsiTiles, tileXY, GSI_PHOTO_URL, GSI_LICENCE } from "./lib/gsi";
+import { ignGetMap, IGN_WMS, IGN_PHOTO_LAYER, IGN_LICENCE } from "./lib/ign";
 
 const CAMPAIGN = "ORTHO_2023_ETE"; // SPW orthophotos, summer 2023 (full foliage, close to race season)
 const SERVICE = `https://geoservices.wallonie.be/arcgis/rest/services/IMAGERIE/${CAMPAIGN}/MapServer`;
@@ -17,7 +18,7 @@ const CATALOGUE = "https://geoportail.wallonie.be/catalogue/ad55c2ce-62ad-4c3c-b
 const CAMPAIGN_WINDOW = "2023-05-27/2023-06-25";
 const LICENCE = "CC BY 4.0";
 const MAX_SIDE = 4096; // px, one texture (EM #20686)
-// Circuit: `bun scripts/bake-ortho.ts [spa|nurburgring-gp|suzuka]` (Spa by default).
+// Circuit: `bun scripts/bake-ortho.ts [spa|nurburgring-gp|suzuka|monaco]` (Spa by default).
 // Suzuka: GSI's seamless aerial photo tiles (Web Mercator, zoom 18, ~0.49 m/px there), resampled here
 // onto the circuit's EPSG:6674 grid (bilinear), since GSI serves no reprojecting map export.
 const CIRCUIT = process.argv[2] ?? "spa";
@@ -30,6 +31,9 @@ const RLP_META = "https://geobasis-rlp.de/data/dop20rgb/current/metadata";
 const terrain = JSON.parse(await Bun.file(`public/data/${CIRCUIT}-terrain.json`).text());
 const RLP = terrain.meta.sourceCrs === "EPSG:25832";
 const GSI = terrain.meta.sourceCrs === "EPSG:6674";
+// Monaco: IGN's BD ORTHO through the Géoplateforme WMS, directly in Lambert-93 (EPSG:2154), fetched in
+// 1024 px pieces (one request per piece, cached) and joined into the one image.
+const IGN = terrain.meta.sourceCrs === "EPSG:2154";
 const o = terrain.meta.localOrigin;
 const p: number[] = terrain.positions;
 let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
@@ -49,7 +53,22 @@ console.log(`exporting ${width}x${height} px at ${pixel.toFixed(3)} m/px`);
 mkdirSync("public/data", { recursive: true });
 const GSI_Z = 18;
 let gsiRange = "";
-if (GSI) {
+if (IGN) {
+  const P = 1024, rgba = new Uint8Array(width * height * 4);
+  let pieces = 0;
+  for (let r0 = 0; r0 < height; r0 += P) for (let c0 = 0; c0 < width; c0 += P) {
+    const w = Math.min(P, width - c0), h = Math.min(P, height - r0);
+    // Piece bbox: columns c0.. (east from bbox[0]), rows r0.. (south from bbox[3]).
+    const e0 = +(bbox[0] + c0 * pixel).toFixed(3), e1 = +(bbox[0] + (c0 + w) * pixel).toFixed(3);
+    const n1 = +(bbox[3] - r0 * pixel).toFixed(3), n0 = +(bbox[3] - (r0 + h) * pixel).toFixed(3);
+    const path = await ignGetMap(IGN_PHOTO_LAYER, "image/jpeg", "jpg", e0, n0, e1, n1, w, h);
+    const img = jpeg.decode(await Bun.file(path).arrayBuffer(), { useTArray: true });
+    for (let r = 0; r < h; r++) rgba.set(img.data.subarray(r * w * 4, (r + 1) * w * 4), ((r0 + r) * width + c0) * 4);
+    pieces++;
+  }
+  console.log(`bd ortho: ${pieces} pieces of up to ${P} px`);
+  await Bun.write(OUT_IMG, jpeg.encode({ data: rgba, width, height }, 85).data);
+} else if (GSI) {
   const crs = terrain.meta.sourceCrs;
   const t = await gsiTiles(GSI_PHOTO_URL, "jpg", crs, bbox[0], bbox[1], bbox[2], bbox[3], GSI_Z);
   gsiRange = `zoom ${GSI_Z} tiles x ${t.x0}-${t.x1}, y ${t.y0}-${t.y1} (${(t.x1 - t.x0 + 1) * (t.y1 - t.y0 + 1)} tiles)`;
@@ -107,7 +126,19 @@ if (RLP) {
       rlpTiles.push({ name, created, edition: xml.match(/<gmd:editionDate>\s*<gco:Date>([^<]+)/)?.[1] ?? null });
     }
 }
-const source = GSI
+const source = IGN
+  ? {
+      name: "IGN BD ORTHO (Géoplateforme WMS layer ORTHOIMAGERY.ORTHOPHOTOS)",
+      service: IGN_WMS,
+      catalogue: "https://geoservices.ign.fr/bdortho",
+      campaignAcquisition: "not given by the WMS (IGN's current BD ORTHO mosaic)",
+      nativeResolutionM: 0.2,
+      licence: IGN_LICENCE,
+      attribution: `Aerial photo © IGN BD ORTHO, Licence Ouverte 2.0, resampled to ${pixel.toFixed(2)} m`,
+      crs: "EPSG:2154",
+      bbox2154: bbox.map((v) => +v.toFixed(2)),
+    }
+  : GSI
   ? {
       name: "GSI seamless aerial photos (シームレス空中写真, seamlessphoto)",
       service: GSI_PHOTO_URL,

@@ -9,6 +9,8 @@ export interface Track {
     crossSlope: string;
     // Cross-section index ranges (inclusive) of bridge decks over the circuit itself (Suzuka).
     crossingDecks?: { sections: [number, number][] };
+    // Cross-section index ranges (inclusive) of the road in a tunnel (Monaco).
+    tunnels?: { sections: [number, number][] };
   };
   positions: Float32Array;
   indices: Uint32Array;

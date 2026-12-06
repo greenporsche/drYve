@@ -44,6 +44,7 @@ export class DrivingWorld {
     this.ribbonMesh = addSurface(drawn, this.world, track.positions, track.indices, [m.road, m.shoulder], groups);
     // Surrounding ground: apron continuing the ribbon plus a coarse grid, collided like the road.
     addDeckUnderside(drawn, track);
+    addTunnels(drawn, track);
     this.terrainMesh = terrain ? addSurface(drawn, this.world, terrain.positions, terrain.indices, [m.apron, m.grid], terrain.groups) : null;
     this.kerbs = addKerbs(drawn, this.world, track, TURNS.map((t) => [t.in - 10, t.out + 10]));
     // The car starts on pole, 1 m above the first grid box, at rest; it holds still for its settle steps.
@@ -109,6 +110,40 @@ function addDeckUnderside(drawn: THREE.Object3D, track: Track) {
   geometry.computeVertexNormals();
   const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: 0x8c8a84, roughness: 0.9, side: THREE.DoubleSide }));
   mesh.castShadow = true;
+  drawn.add(mesh);
+}
+
+// A tunnel's roof and side walls, drawn only (the ribbon stays the driving surface, and nothing here is
+// collided with): over the tunnel's cross-sections, a flat roof TUNNEL_HEIGHT above the road's centre
+// spanning the full ribbon, shoulders included, and walls along both outer edges from the floor up to
+// it, seen from both sides.
+const TUNNEL_HEIGHT = 5.5; // m
+function addTunnels(drawn: THREE.Object3D, track: Track) {
+  const ranges = track.meta.tunnels?.sections ?? [];
+  if (!ranges.length) return;
+  const p = track.positions, n = p.length / 3 / COLS, pos: number[] = [], idx: number[] = [];
+  for (const [a, b] of ranges) {
+    const secs: number[] = [];
+    for (let k = a; ; k = (k + 1) % n) { secs.push(k); if (k === b) break; }
+    // Per section: the roof row (COLS vertices), then the two wall feet (outer edges at floor height).
+    const base = pos.length / 3, per = COLS + 2, roof = (s: number, c: number) => base + s * per + c, foot = (s: number, side: number) => base + s * per + COLS + side;
+    for (const k of secs) {
+      const top = p[(k * COLS + (COLS >> 1)) * 3 + 1] + TUNNEL_HEIGHT;
+      for (let c = 0; c < COLS; c++) { const v = (k * COLS + c) * 3; pos.push(p[v], top, p[v + 2]); }
+      for (const c of [0, COLS - 1]) { const v = (k * COLS + c) * 3; pos.push(p[v], p[v + 1], p[v + 2]); }
+    }
+    for (let s = 0; s + 1 < secs.length; s++) {
+      for (let c = 0; c + 1 < COLS; c++) idx.push(roof(s, c), roof(s + 1, c), roof(s, c + 1), roof(s, c + 1), roof(s + 1, c), roof(s + 1, c + 1));
+      for (const [side, c] of [[0, 0], [1, COLS - 1]]) idx.push(foot(s, side), foot(s + 1, side), roof(s, c), roof(s, c), foot(s + 1, side), roof(s + 1, c));
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geometry.setIndex(idx);
+  geometry.computeVertexNormals();
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: 0x9a968c, roughness: 0.95, side: THREE.DoubleSide }));
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
   drawn.add(mesh);
 }
 

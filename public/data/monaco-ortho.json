@@ -1,0 +1,35 @@
+{
+  "image": "/data/monaco-ortho.jpg",
+  "width": 3358,
+  "height": 4096,
+  "metresPerPixel": 0.3931,
+  "source": {
+    "name": "IGN BD ORTHO (Géoplateforme WMS layer ORTHOIMAGERY.ORTHOPHOTOS)",
+    "service": "https://data.geopf.fr/wms-r",
+    "catalogue": "https://geoservices.ign.fr/bdortho",
+    "campaignAcquisition": "not given by the WMS (IGN's current BD ORTHO mosaic)",
+    "nativeResolutionM": 0.2,
+    "licence": "Licence Ouverte / Open Licence 2.0 (Etalab)",
+    "attribution": "Aerial photo © IGN BD ORTHO, Licence Ouverte 2.0, resampled to 0.39 m",
+    "crs": "EPSG:2154",
+    "bbox2154": [
+      1055758.7,
+      6302264.43,
+      1057078.7,
+      6303874.43
+    ]
+  },
+  "localOrigin": {
+    "crs": "EPSG:2154",
+    "easting": 1056088.7,
+    "northing": 6302794.43,
+    "height": 3.54
+  },
+  "bounds": {
+    "minX": -330,
+    "maxX": 990,
+    "minZ": -1080,
+    "maxZ": 530
+  },
+  "uv": "u = (x - minX) / (maxX - minX); v = 1 - (z - minZ) / (maxZ - minZ)"
+}

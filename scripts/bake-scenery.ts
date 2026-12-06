@@ -19,6 +19,7 @@ import { existsSync } from "node:fs";
 import proj4 from "proj4";
 import { rlpRaster } from "./lib/rlp";
 import { gsiDem } from "./lib/gsi";
+import { ignDem, IGN_WMS, IGN_DEM_LAYER, IGN_DSM_LAYER } from "./lib/ign";
 
 const RANGE = 220, ROAD_CLEAR = 14, STEP = 10; // m
 const MIN_TREE = 3, MAX_TREE = 45; // m
@@ -40,6 +41,7 @@ const terrain = JSON.parse(await Bun.file(`public/data/${CIRCUIT}-terrain.json`)
 const CRS: string = terrain.meta.sourceCrs;
 const RLP = CRS === "EPSG:25832"; // Rhineland-Palatinate: DOM1 - DGM1 from 1 km tiles (scripts/lib/rlp.ts)
 const GSI = CRS === "EPSG:6674"; // Japan: GSI DEM5A ground only (scripts/lib/gsi.ts)
+const IGN = CRS === "EPSG:2154"; // Monaco: IGN RGE ALTI ground and its surface model (scripts/lib/ign.ts)
 const o = terrain.meta.localOrigin;
 const cl: number[] = lap.centerline.points;
 const N = cl.length / 3;
@@ -152,6 +154,7 @@ else {
 }
 type Building = { ring: [number, number][]; levels?: number; kind: string };
 const footprints: Building[] = [];
+const droppedRings: [number, number][][] = []; // over or beside the road: no building, and no trees on its roof
 let dropped = 0;
 for (const el of osm.elements ?? []) {
   if (el.type !== "way" || !el.geometry || el.geometry.length < 4) continue;
@@ -159,6 +162,7 @@ for (const el of osm.elements ?? []) {
   if (ring.every(([x, z]) => x < minX || x > maxX || z < minZ || z > maxZ)) continue;
   if (ring.some(([x, z]) => distToLap(x, z) <= ROAD_CLEAR) || inside(ring, cl[0], cl[2]) || Array.from({ length: N }, (_, k) => k).some((k) => k % 4 === 0 && inside(ring, cl[k * 3], cl[k * 3 + 2]))) {
     dropped++;
+    droppedRings.push(ring);
     continue;
   }
   const lv = parseFloat(el.tags?.["building:levels"]);
@@ -188,7 +192,12 @@ for (let x = Math.ceil(minX / STEP) * STEP; x <= maxX; x += STEP)
   }
 console.log(`${grid.length} tree grid points within ${RANGE} m of the lap`);
 const bPoints = footprints.flatMap((b) => [...samplesOf(b), ...b.ring]);
-if (GSI) {
+if (IGN) {
+  const box = [o.easting + minX - 20, o.northing - maxZ - 20, o.easting + maxX + 20, o.northing - minZ + 20] as const;
+  const dtm = await ignDem(...box), dsm = await ignDem(...box, IGN_DSM_LAYER);
+  ground = (x, z) => dtm.sample(x + o.easting, o.northing - z) - o.height;
+  standing = (x, z) => dsm.sample(x + o.easting, o.northing - z) - dtm.sample(x + o.easting, o.northing - z);
+} else if (GSI) {
   const dem = await gsiDem(CRS, o.easting + minX - 20, o.northing - maxZ - 20, o.easting + maxX + 20, o.northing - minZ + 20);
   ground = (x, z) => dem.sample(x + o.easting, o.northing - z) - o.height;
   standing = () => NaN; // no surface model: no trees, buildings by levels or 6 m
@@ -215,7 +224,7 @@ const trees: number[] = [];
 for (const [x, z] of grid) {
   const h = standing(x, z), y = ground(x, z);
   if (!Number.isFinite(h) || !Number.isFinite(y) || h < MIN_TREE || h > MAX_TREE) continue;
-  if (footprints.some((b) => inside(b.ring, x, z))) continue;
+  if (footprints.some((b) => inside(b.ring, x, z)) || droppedRings.some((r) => inside(r, x, z))) continue;
   trees.push(x, r1(y), z, r1(h));
 }
 console.log(`${trees.length / 4} trees, ${buildings.length} buildings`);
@@ -225,7 +234,10 @@ await Bun.write(
   JSON.stringify({
     meta: {
       localOrigin: o,
-      sources: GSI ? {
+      sources: IGN ? {
+        heights: `IGN surface model minus RGE ALTI, 1 m (Licence Ouverte 2.0): ${IGN_WMS} layers ${IGN_DSM_LAYER} and ${IGN_DEM_LAYER}`,
+        footprints: "© OpenStreetMap contributors (ODbL), building ways",
+      } : GSI ? {
         heights: "none: GSI publishes no open surface model; building heights from OSM building:levels (3 m each) or 6 m; ground from GSI DEM5A (国土地理院)",
         footprints: "© OpenStreetMap contributors (ODbL), building ways",
       } : rlpMeta ? {
@@ -246,7 +258,7 @@ await Bun.write(
         "Visual only; nothing here is collided with.",
       ] : [
         `Trees: ${STEP} m grid points ${ROAD_CLEAR}-${RANGE} m from the lap centreline with ${MIN_TREE}-${MAX_TREE} m standing height (MNS - MNT), outside building footprints.`,
-        "Buildings: OSM footprints; height = median MNS - MNT inside the footprint, else 3 m per level, else 6 m; base = lowest ground under the corners. Footprints within ${ROAD_CLEAR} m of the centreline (bridges, roofs over the road) are dropped.",
+        `Buildings: OSM footprints; height = median MNS - MNT inside the footprint, else 3 m per level, else 6 m (capped at 60 m); base = lowest ground under the corners. Footprints within ${ROAD_CLEAR} m of the centreline (bridges, roofs over the road) are dropped, and so are trees on their roofs.`,
         "Visual only; nothing here is collided with.",
       ],
       tree: "[x, groundY, z, height] per tree, local metres",
