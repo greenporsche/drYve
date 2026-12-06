@@ -16,8 +16,10 @@ const COLS = 7; // baked cross-section: [left shoulder, 5 road columns, right sh
 const THICK = 0.4; // m
 const SINK = 0.6; // m: the wall's foot below the road edge height, so no gap opens where the ground dips
 const G_ROAD = 0x0001, G_WALL = 0x0002, G_PAD = 0x0004, G_CHASSIS = 0x0008;
-// Pad-on-barrier contact (both colliders carry them, so Rapier's average combine gives these): EM #404.
-export const WALL_FRICTION = 0.34, WALL_RESTITUTION = 0.03;
+// Pad-on-barrier contact (both colliders carry them, so Rapier's average combine gives these): EM #404;
+// friction raised from 0.34 so scraping and hits cost more (PO #435, EM #437; by 0.55 a 35-degree hit
+// at 120 km/h nearly stops the car in Accessible).
+export const WALL_FRICTION = 0.45, WALL_RESTITUTION = 0.03;
 const groups = (member: number, filter: number) => (member << 16) | filter;
 export const ROAD_GROUPS = groups(G_ROAD, 0xffff);
 export const CHASSIS_GROUPS = groups(G_CHASSIS, G_ROAD);

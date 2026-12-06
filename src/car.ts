@@ -226,8 +226,8 @@ export class Car {
   // Barriers (S6.2, EM #402): a massless rounded box over the tyre envelope (the tyres reach 1.125 m from
   // the centreline, the chassis box only 0.5 m), centred 0.22 m below the chassis origin (near the centre
   // of mass, so a wall's push hardly rolls or pitches the car) and below the 1 m barrier top. It touches
-  // only barriers; the chassis and the wheel rays keep to the road colliders. Friction 0.34 and
-  // restitution 0.03 from the EM's contact prototype (#404); CCD against fast hits.
+  // only barriers; the chassis and the wheel rays keep to the road colliders. Friction and
+  // restitution from src/barriers.ts (EM #404, PO #435); CCD against fast hits.
   enableWallContact(world: RAPIER.World) {
     const R = 0.15, half = { x: 0.95 + WIDTH / 2, y: 0.25, z: HALF.z };
     world.createCollider(
