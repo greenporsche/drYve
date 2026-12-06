@@ -74,11 +74,17 @@ const EDGE_LINE = { from: 0.15, to: 0.45 }; // m inward from the road edge
 const KERB_WIDTH = 1.2; // m outward from the road edge, onto the shoulder
 const KERB_BLOCK = 2; // m per red or white block (one cross-section)
 const LIFT = 0.025;
+// Inside a tunnel the paint is unlit in a fixed tone, like the tunnel's road (src/world.ts): the sun's
+// shadow only reaches about 40 m from the car, so lit paint showed a sunlit stretch receding ahead of
+// it (PO #421, EM #423). The tone is the lit white line as it looks in the tunnel's shade, near the car.
+const TUNNEL_PAINT = new THREE.Color(0xa0a5ad);
 
 export function addRoadMarkings(scene: THREE.Object3D, track: Track, kerbStations: [number, number][] = []) {
   const p = track.positions;
   const sections = p.length / 3 / COLS;
   const closed = !!track.centerline.closed;
+  const inTunnel = new Set<number>();
+  for (const [a, b] of track.meta.tunnels?.sections ?? []) for (let k = a; ; k = (k + 1) % sections) { inTunnel.add(k); if (k === b) break; }
   const vert = (k: number, c: number) => new THREE.Vector3(p[(k * COLS + c) * 3], p[(k * COLS + c) * 3 + 1], p[(k * COLS + c) * 3 + 2]);
   // A point `d` metres from the road-edge vertex toward `towardCol` in section k (follows that column's height).
   const along = (k: number, edgeCol: number, towardCol: number, d: number) => {
@@ -89,7 +95,7 @@ export function addRoadMarkings(scene: THREE.Object3D, track: Track, kerbStation
 
   // One quad strip per run of sections, between two lateral offsets; optional per-quad colours.
   function strip(runs: [number, number][], edgeCol: number, inCol: number, a: number, b: number, colours?: (k: number) => THREE.Color) {
-    const pos: number[] = [], col: number[] = [], idx: number[] = [];
+    const pos: number[] = [], col: number[] = [], idx: number[] = [], tunnelIdx: number[] = [];
     for (const [k0, k1] of runs) {
       for (let k = k0; k < k1; k++) {
         const ka = ((k % sections) + sections) % sections, kb = (((k + 1) % sections) + sections) % sections;
@@ -102,15 +108,21 @@ export function addRoadMarkings(scene: THREE.Object3D, track: Track, kerbStation
         // both sides of the road; a back face would be lit as if facing down and look black.
         const P = (i: number) => new THREE.Vector3(pos[(base + i) * 3], pos[(base + i) * 3 + 1], pos[(base + i) * 3 + 2]);
         const up = new THREE.Vector3().crossVectors(P(1).sub(P(0)), P(3).sub(P(0))).y > 0;
-        idx.push(...(up ? [base, base + 1, base + 3, base, base + 3, base + 2] : [base, base + 3, base + 1, base, base + 2, base + 3]));
+        (inTunnel.has(ka) && inTunnel.has(kb) ? tunnelIdx : idx).push(...(up ? [base, base + 1, base + 3, base, base + 3, base + 2] : [base, base + 3, base + 1, base, base + 2, base + 3]));
       }
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    g.setIndex(idx);
+    g.setIndex([...idx, ...tunnelIdx]);
     g.computeVertexNormals(); // every quad is wound to face up, so these point up on both sides
-    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }));
+    const lit = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 });
+    let m: THREE.Mesh;
+    if (tunnelIdx.length) {
+      g.addGroup(0, idx.length, 0);
+      g.addGroup(idx.length, tunnelIdx.length, 1);
+      m = new THREE.Mesh(g, [lit, new THREE.MeshBasicMaterial({ vertexColors: true, color: TUNNEL_PAINT })]);
+    } else m = new THREE.Mesh(g, lit);
     m.receiveShadow = true;
     scene.add(m);
   }
