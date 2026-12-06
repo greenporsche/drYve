@@ -226,11 +226,13 @@ const allTris: [number, number, number][] = cdt2d(pts2, edges);
 // "Inside the ribbon" means covered by one of the ribbon's actual triangles (as drawn and collided),
 // not by its section quads: at the folded hairpin shoulder those differ, and quads left a hole.
 const ribTris: number[][][] = [];
+const ribHeights: number[][] = []; // each ribbon triangle's corner heights (for ribbonFloor)
 const ribBuckets = new Map<string, number[]>();
 for (let t = 0; t < lap.indices.length; t += 3) {
   if ([0, 1, 2].some((k) => deck.has(Math.floor(lap.indices[t + k] / COLS)))) continue; // the deck covers no ground
   const tri = [0, 1, 2].map((k) => [pos[lap.indices[t + k] * 3], 0, pos[lap.indices[t + k] * 3 + 2]]);
   const id = ribTris.push(tri) - 1;
+  ribHeights.push([0, 1, 2].map((k) => pos[lap.indices[t + k] * 3 + 1]));
   const xs = tri.map((p) => p[0]), zs = tri.map((p) => p[2]);
   for (let bx = Math.floor(Math.min(...xs) / B); bx <= Math.floor(Math.max(...xs) / B); bx++)
     for (let bz = Math.floor(Math.min(...zs) / B); bz <= Math.floor(Math.max(...zs) / B); bz++) {
@@ -245,6 +247,19 @@ const insideRibbon = (x: number, z: number) => {
     if (inTri(x, z, a, b, c)) return true;
   }
   return false;
+};
+// The lowest ribbon surface over (x, z) (a folded shoulder overlaps itself), or Infinity off the ribbon.
+const ribbonFloor = (x: number, z: number) => {
+  let low = Infinity;
+  for (const id of ribBuckets.get(`${Math.floor(x / B)},${Math.floor(z / B)}`) ?? []) {
+    const [a, b, c] = ribTris[id], det = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]);
+    if (Math.abs(det) < 1e-12) continue;
+    const l1 = ((b[2] - c[2]) * (x - c[0]) + (c[0] - b[0]) * (z - c[2])) / det, l2 = ((c[2] - a[2]) * (x - c[0]) + (a[0] - c[0]) * (z - c[2])) / det, l3 = 1 - l1 - l2;
+    if (Math.min(l1, l2, l3) < -1e-6) continue;
+    const [ha, hb, hc] = ribHeights[id];
+    low = Math.min(low, l1 * ha + l2 * hb + l3 * hc);
+  }
+  return low;
 };
 // Drop a face only if it is fully under the ribbon (centroid, edge midpoints and points just inside
 // each corner); faces only partly under it (at the folded hairpin shoulder) are kept, so no hole opens.
@@ -288,7 +303,9 @@ for (const [x0, z0, x1, z1] of foldBoxes) {
   const hAt = (x: number, z: number) => {
     let w = 0, h = 0;
     for (const p of near) { const d = Math.hypot(p[0] - x, p[2] - z) + 0.5; w += 1 / d ** 2; h += p[1] / d ** 2; }
-    return h / w - 0.05;
+    // Monaco: at a hairpin cut into the hillside the nearby edge vertices include the high ground's,
+    // which lifted the patch up to 1 m through the road (EM #384, #385): keep it 5 cm under the ribbon.
+    return IGN ? Math.min(h / w, ribbonFloor(x, z)) - 0.05 : h / w - 0.05;
   };
   const W = Math.ceil(x1 - x0), D = Math.ceil(z1 - z0), base = positions.length / 3;
   for (let j = 0; j <= D; j++) for (let i = 0; i <= W; i++) positions.push(r2(x0 + i), r2(hAt(x0 + i, z0 + j)), r2(z0 + j));
@@ -328,7 +345,7 @@ await Bun.write(OUT, JSON.stringify({
         : RLP
         ? "Heights: DGM1 1 m tiles, bilinear between cell centres, per grid point (bare earth: no trees or buildings); ribbon edge vertices keep their baked heights."
         : "Heights: nearest 0.5 m DTM cell per grid point (bare earth: no trees or buildings); ribbon edge vertices keep their baked heights.",
-      `Fold patch: ${RLP || GSI || IGN ? "where a narrowed inner shoulder folds over itself" : "at the La Source hairpin the narrowed inner shoulder folds over itself"}; that edge-loop crossing is cut before triangulating, and a 1 m grid patch (${patchTris} triangles) lies under the fold at heights interpolated (inverse distance) from nearby ribbon edge vertices, 0.05 m below them, so no hole remains.`,
+      `Fold patch: ${RLP || GSI || IGN ? "where a narrowed inner shoulder folds over itself" : "at the La Source hairpin the narrowed inner shoulder folds over itself"}; that edge-loop crossing is cut before triangulating, and a 1 m grid patch (${patchTris} triangles) lies under the fold at heights interpolated (inverse distance) from nearby ribbon edge vertices, 0.05 m below them${IGN ? ", and never less than 0.05 m below the ribbon surface above it" : ""}, so no hole remains.`,
       note,
     ],
   },
