@@ -17,6 +17,7 @@ proj4.defs("EPSG:6674", "+proj=tmerc +lat_0=36 +lon_0=136 +k=0.9999 +x_0=0 +y_0=
 type Way = { id: number; note: string };
 const CFG: Record<string, Way[]> = {
   spa: [
+    { id: 1512205236, note: "guard rail before the Raidillon access opening, its end 10.7 m from 126871638's (EM #452, #456)" },
     { id: 126871638, note: "guard rail along the left run-off at Raidillon, about 32 m from the centreline; paved access opening at its Eau Rouge end (EM #451, SPW 2023 orthophoto)" },
   ],
 };
@@ -37,11 +38,14 @@ const file = `data/raw/osm-barriers-${ID}-${ids.join("_")}.json`;
 if (!existsSync(file)) {
   const q = `[out:json][timeout:60];way(id:${ids.join(",")});out tags geom;`;
   let ok = false;
-  for (const ep of ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"]) {
-    const r = await fetch(ep, { method: "POST", body: new URLSearchParams({ data: q }), headers: { "User-Agent": "dryve-bake/0.1" } });
-    const t = await r.text();
-    if (r.ok && t.trim().startsWith("{")) { await Bun.write(file, t); ok = true; break; }
-    console.warn(`overpass ${ep} -> ${r.status}, trying next`);
+  for (let attempt = 0; attempt < 4 && !ok; attempt++) {
+    if (attempt) await Bun.sleep(5000 * attempt);
+    for (const ep of ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"]) {
+      const r = await fetch(ep, { method: "POST", body: new URLSearchParams({ data: q }), headers: { "User-Agent": "dryve-bake/0.1" } });
+      const t = await r.text();
+      if (r.ok && t.trim().startsWith("{")) { await Bun.write(file, t); ok = true; break; }
+      console.warn(`overpass ${ep} -> ${r.status} ${t.slice(0, 80).replace(/\s+/g, " ")}, trying next`);
+    }
   }
   if (!ok) throw new Error("all Overpass endpoints failed");
 }
