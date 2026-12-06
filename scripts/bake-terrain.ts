@@ -282,13 +282,15 @@ const inFold = (a: number, b: number, c: number) => {
 // ground face there (overlapping the inner shoulder a little) so no hole can open.
 // Monaco (levelled shoulders, PO #408): where a fold was cut, a kept face (at the fold, or only partly
 // covered) can span the road from hillside vertices and stand above it (up to 0.7 m at the Grand Hotel
-// Hairpin, EM #413, #414). Drop any kept face that rises above the ribbon anywhere over it, and grow the
-// fold box around it (or add one) to cover the face, so the patch below fills it.
+// Hairpin, EM #413, #414), or lie flush with it and flicker through it (the Nouvelle Chicane, PO #418).
+// Drop any kept face that comes within 4 cm of the ribbon's surface over it, and grow the fold box around
+// it (or add one) to cover the face, so the patch below fills it. Only points inside the face are probed:
+// a face that merely shares the ribbon's outer edge touches the ribbon along that edge.
 const aboveRibbon = (a: number, b: number, c: number) => {
-  const ws = [[1 / 3, 1 / 3, 1 / 3], [0.5, 0.5, 0], [0, 0.5, 0.5], [0.5, 0, 0.5], [0.9, 0.05, 0.05], [0.05, 0.9, 0.05], [0.05, 0.05, 0.9]];
+  const ws = [[1 / 3, 1 / 3, 1 / 3], [0.45, 0.45, 0.1], [0.1, 0.45, 0.45], [0.45, 0.1, 0.45], [0.8, 0.1, 0.1], [0.1, 0.8, 0.1], [0.1, 0.1, 0.8]];
   return ws.some(([u, v, w]) => {
     const x = u * pts2[a][0] + v * pts2[b][0] + w * pts2[c][0], z = u * pts2[a][1] + v * pts2[b][1] + w * pts2[c][1];
-    return u * heights[a] + v * heights[b] + w * heights[c] > ribbonFloor(x, z) + 0.02;
+    return u * heights[a] + v * heights[b] + w * heights[c] > ribbonFloor(x, z) - 0.04;
   });
 };
 let droppedAbove = 0;
@@ -304,7 +306,18 @@ const tris = allTris.filter(([a, b, c]) => {
   droppedAbove++;
   return false;
 });
-console.log(`removed ${allTris.length - tris.length} faces inside the ribbon${droppedAbove ? ` (${droppedAbove} kept faces above the road)` : ""}`);
+console.log(`removed ${allTris.length - tris.length} faces inside the ribbon${droppedAbove ? ` (${droppedAbove} kept faces at or above the road)` : ""}`);
+// Grown boxes can overlap: merge them so no patch is laid twice.
+for (let merged = true; merged; ) {
+  merged = false;
+  for (let i = 0; i < foldBoxes.length && !merged; i++) for (let j = i + 1; j < foldBoxes.length && !merged; j++) {
+    const A = foldBoxes[i], Bx = foldBoxes[j];
+    if (A[0] > Bx[2] || Bx[0] > A[2] || A[1] > Bx[3] || Bx[1] > A[3]) continue;
+    foldBoxes[i] = [Math.min(A[0], Bx[0]), Math.min(A[1], Bx[1]), Math.max(A[2], Bx[2]), Math.max(A[3], Bx[3])];
+    foldBoxes.splice(j, 1);
+    merged = true;
+  }
+}
 
 // ---------- geometry ----------
 const r2 = (v: number) => Math.round(v * 100) / 100;
