@@ -35,6 +35,7 @@ const LEVELS = [
   { aggression: 1.0, blend: 1, slip: 0.12, react: 16, stab: 0.6 }, // pro: brakes and drives at the peak, no mistakes
   { aggression: 1.08, blend: 1, slip: 0.45, react: 3, stab: 1.0 }, // secret 6: the hammer
 ];
+const GUIDE_LEVEL = 5; // the racing line shows this level's pace
 const MISTAKE_LEVEL = 6; // only the hammer over-cooks braking zones
 const MISTAKE_CHANCE = 0.3; // chance that a braking zone is entered too fast
 const MISTAKE_OVERSPEED = 1.1; // and by how much
@@ -93,9 +94,10 @@ export class Autopilot {
     return this.plans[this.cmd.level - 1];
   }
 
-  // The reference line's planned speeds at the current level's pace (the guide's colours).
+  // The guide's colours: the reference line's planned speeds at level 5's pace, the fastest clean
+  // driver, whatever level the autopilot is set to (PO #349, PM #354).
   get referenceSpeed() {
-    return this.referenceSpeeds[this.cmd.level - 1];
+    return this.referenceSpeeds[GUIDE_LEVEL - 1];
   }
 
   // One fixed step of driving (browser loop and gym alike): read the car and its place on the lap,
