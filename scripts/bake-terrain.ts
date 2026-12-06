@@ -13,8 +13,13 @@
 import { existsSync } from "node:fs";
 import cdt2d from "cdt2d";
 import { rlpRaster } from "./lib/rlp";
+import { gsiDem } from "./lib/gsi";
 
-// Circuit: `bun scripts/bake-terrain.ts [spa|nurburgring-gp]` (Spa by default).
+// Circuit: `bun scripts/bake-terrain.ts [spa|nurburgring-gp|suzuka]` (Spa by default).
+// Where the circuit crosses itself on a bridge (Suzuka; meta.crossingDecks of the lap), the lower road
+// owns the ground: the deck's sections are left out of the constraint loops and of the ribbon tests,
+// so the ground runs on under the deck at its true height and meets the deck's shoulders where it
+// lands on its approaches.
 const CIRCUIT = process.argv[2] ?? "spa";
 const LAP = `public/data/${CIRCUIT}-lap.json`;
 const OUT = `public/data/${CIRCUIT}-terrain.json`;
@@ -67,6 +72,10 @@ async function fill(keys: string[]) {
 }
 let height = (x: number, z: number) => cells[keyOf(x, z)] - o.height;
 const RLP = meta.sourceCrs === "EPSG:25832"; // Rhineland-Palatinate DGM1 tiles (scripts/lib/rlp.ts)
+const GSI = meta.sourceCrs === "EPSG:6674"; // GSI DEM5A tiles (scripts/lib/gsi.ts)
+// Cross-sections of decks over the circuit itself (inclusive ranges): not part of the ground's boundary.
+const deck = new Set<number>();
+for (const [a, b] of (meta.crossingDecks?.sections ?? []) as [number, number][]) for (let k = a; ; k = (k + 1) % N) { deck.add(k); if (k === b) break; }
 
 // ---------- ribbon outer edges (constraint loops) ----------
 const vert = (k: number, c: number): [number, number, number] => [pos[(k * COLS + c) * 3], pos[(k * COLS + c) * 3 + 1], pos[(k * COLS + c) * 3 + 2]];
@@ -116,6 +125,7 @@ console.log(`unfolded ${loopL.folds} + ${loopR.folds} self-crossings in the ribb
 const B = 20;
 const quadBuckets = new Map<string, number[]>();
 for (let k = 0; k < N; k++) {
+  if (deck.has(k) || deck.has((k + 1) % N)) continue;
   const ps = [edgeL[k], edgeR[k], edgeL[(k + 1) % N], edgeR[(k + 1) % N]];
   const xs = ps.map((p) => p[0]), zs = ps.map((p) => p[2]);
   for (let bx = Math.floor((Math.min(...xs) - CLEAR) / B); bx <= Math.floor((Math.max(...xs) + CLEAR) / B); bx++)
@@ -161,7 +171,11 @@ for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
   if (!boundary && nearRibbon(x, z)) dropped++;
   else gridPts.push([x, z]);
 }
-if (RLP) {
+if (GSI) {
+  const xs = gridPts.map((p) => p[0]), zs = gridPts.map((p) => p[1]);
+  const r = await gsiDem(meta.sourceCrs, o.easting + Math.min(...xs) - 20, o.northing - Math.max(...zs) - 20, o.easting + Math.max(...xs) + 20, o.northing - Math.min(...zs) + 20);
+  height = (x, z) => r.sample(x + o.easting, o.northing - z) - o.height;
+} else if (RLP) {
   const xs = gridPts.map((p) => p[0]), zs = gridPts.map((p) => p[1]);
   const r = await rlpRaster("dgm1", o.easting + Math.min(...xs) - 2, o.northing - Math.max(...zs) - 2, o.easting + Math.max(...xs) + 2, o.northing - Math.min(...zs) + 2);
   height = (x, z) => r.sample(x + o.easting, o.northing - z) - o.height;
@@ -173,7 +187,20 @@ if (RLP) {
 // the constraint loops bound exactly) are then removed by a centroid test.
 const pts2: [number, number][] = [];
 const heights: number[] = [];
-for (const e of [...loopL.pts, ...loopR.pts]) (pts2.push([e[0], e[2]]), heights.push(e[1]));
+const edges: [number, number][] = [];
+// Each edge loop's points, without a crossing deck's (an object test: unfold keeps edgeL/edgeR's own
+// point objects and adds new ones only at cut folds); an edge joins two kept neighbours.
+const deckPts = new Set<P3>([...deck].flatMap((k) => [edgeL[k], edgeR[k]]));
+const ptIndex = new Map<P3, number>();
+for (const loop of [loopL.pts, loopR.pts]) {
+  const idx = loop.map((e) => (deckPts.has(e) ? -1 : (pts2.push([e[0], e[2]]), heights.push(e[1]), ptIndex.set(e, pts2.length - 1), pts2.length - 1)));
+  for (let k = 0; k < idx.length; k++) { const a = idx[k], b = idx[(k + 1) % idx.length]; if (a >= 0 && b >= 0) edges.push([a, b]); }
+}
+// Close the road across its last section before and first after each crossing deck, so no ground face
+// spans under the road's end there; on the deck side the ground falls from that line to the ground
+// under the bridge (an abutment).
+for (const [a, b] of (meta.crossingDecks?.sections ?? []) as [number, number][])
+  for (const k of [(a - 1 + N) % N, (b + 1) % N]) edges.push([ptIndex.get(edgeL[k])!, ptIndex.get(edgeR[k])!]);
 const NL = loopL.pts.length, NR = loopR.pts.length;
 const gridIndex = new Map<string, number>();
 for (const [x, z] of gridPts) {
@@ -181,9 +208,6 @@ for (const [x, z] of gridPts) {
   pts2.push([x, z]);
   heights.push(height(x, z));
 }
-const edges: [number, number][] = [];
-for (let k = 0; k < NL; k++) edges.push([k, (k + 1) % NL]);
-for (let k = 0; k < NR; k++) edges.push([NL + k, NL + ((k + 1) % NR)]);
 const boundary: number[] = [];
 for (let i = 0; i < GW; i++) boundary.push(gridIndex.get(`${gx0 + i * GRID_STEP},${gz0}`)!);
 for (let j = 1; j < GH; j++) boundary.push(gridIndex.get(`${gx0 + (GW - 1) * GRID_STEP},${gz0 + j * GRID_STEP}`)!);
@@ -197,6 +221,7 @@ const allTris: [number, number, number][] = cdt2d(pts2, edges);
 const ribTris: number[][][] = [];
 const ribBuckets = new Map<string, number[]>();
 for (let t = 0; t < lap.indices.length; t += 3) {
+  if ([0, 1, 2].some((k) => deck.has(Math.floor(lap.indices[t + k] / COLS)))) continue; // the deck covers no ground
   const tri = [0, 1, 2].map((k) => [pos[lap.indices[t + k] * 3], 0, pos[lap.indices[t + k] * 3 + 2]]);
   const id = ribTris.push(tri) - 1;
   const xs = tri.map((p) => p[0]), zs = tri.map((p) => p[2]);
@@ -274,7 +299,7 @@ for (let t = 0; t < cdtIndexCount; t += 3) {
   const [a, b, c] = [indices[t], indices[t + 1], indices[t + 2]];
   if (insideRibbon((pts2[a][0] + pts2[b][0] + pts2[c][0]) / 3, (pts2[a][1] + pts2[b][1] + pts2[c][1]) / 3)) inside++;
 }
-const note = `Constrained Delaunay terrain: ${tris.length} triangles sharing the ribbon's outer edge vertices (${NL + NR} after cutting ${loopL.folds + loopR.folds} shoulder folds${RLP ? "" : " at La Source"}); ${inside} kept faces partly under the ribbon (at ${RLP ? "a" : "the hairpin"} fold; all fully covered faces removed).`;
+const note = `Constrained Delaunay terrain: ${tris.length} triangles sharing the ribbon's outer edge vertices (${NL + NR} after cutting ${loopL.folds + loopR.folds} shoulder folds${RLP || GSI ? "" : " at La Source"}${deck.size ? `, less ${deckPts.size} crossing-deck vertices` : ""}); ${inside} kept faces partly under the ribbon (at ${RLP || GSI ? "a" : "the hairpin"} fold; all fully covered faces removed).`;
 console.log(note);
 
 await Bun.write(OUT, JSON.stringify({
@@ -288,10 +313,13 @@ await Bun.write(OUT, JSON.stringify({
     notes: [
       `Grid ${GRID_STEP} m spacing over the circuit extent plus ${GRID_MARGIN} m (${GW} x ${GH}); ${dropped} grid points on or within ${CLEAR} m of the ribbon removed.`,
       "Triangulated together with the lap ribbon's outer shoulder edges as constraints (cdt2d), keeping faces outside the ribbon, so road -> shoulder -> ground is one continuous surface.",
-      RLP
+      ...(deck.size ? [`Crossing deck (sections ${(meta.crossingDecks.sections as number[][]).map(([a, b]) => `${a}-${b}`).join(", ")}): left out of the boundary, so the ground runs on under the bridge at its own height and the lower road owns it.`] : []),
+      GSI
+        ? "Heights: GSI DEM5A zoom-15 tiles, bilinear between pixel centres, per grid point (ground surface: no trees or buildings); ribbon edge vertices keep their baked heights."
+        : RLP
         ? "Heights: DGM1 1 m tiles, bilinear between cell centres, per grid point (bare earth: no trees or buildings); ribbon edge vertices keep their baked heights."
         : "Heights: nearest 0.5 m DTM cell per grid point (bare earth: no trees or buildings); ribbon edge vertices keep their baked heights.",
-      `Fold patch: ${RLP ? "where a narrowed inner shoulder folds over itself" : "at the La Source hairpin the narrowed inner shoulder folds over itself"}; that edge-loop crossing is cut before triangulating, and a 1 m grid patch (${patchTris} triangles) lies under the fold at heights interpolated (inverse distance) from nearby ribbon edge vertices, 0.05 m below them, so no hole remains.`,
+      `Fold patch: ${RLP || GSI ? "where a narrowed inner shoulder folds over itself" : "at the La Source hairpin the narrowed inner shoulder folds over itself"}; that edge-loop crossing is cut before triangulating, and a 1 m grid patch (${patchTris} triangles) lies under the fold at heights interpolated (inverse distance) from nearby ribbon edge vertices, 0.05 m below them, so no hole remains.`,
       note,
     ],
   },

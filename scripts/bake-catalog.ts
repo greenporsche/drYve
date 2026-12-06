@@ -16,7 +16,7 @@ const ROSTER: Entry[] = [
   { id: 'nurburgring-gp', source: 'de-1927', name: 'Nürburgring GP', city: 'Nürburg', country: 'Germany', flag: '🇩🇪', playable: 'nurburgring-gp' },
   { id: 'albert-park', source: 'au-1953', name: 'Albert Park', city: 'Melbourne', country: 'Australia', flag: '🇦🇺', round: 1 },
   { id: 'shanghai', source: 'cn-2004', name: 'Shanghai International Circuit', city: 'Shanghai', country: 'China', flag: '🇨🇳', round: 2 },
-  { id: 'suzuka', source: 'jp-1962', name: 'Suzuka', city: 'Suzuka', country: 'Japan', flag: '🇯🇵', round: 3 },
+  { id: 'suzuka', source: 'jp-1962', name: 'Suzuka', city: 'Suzuka', country: 'Japan', flag: '🇯🇵', round: 3, playable: 'suzuka' },
   { id: 'miami', source: 'us-2022', name: 'Miami International Autodrome', city: 'Miami', country: 'United States', flag: '🇺🇸', round: 4 },
   { id: 'montreal', source: 'ca-1978', name: 'Circuit Gilles-Villeneuve', city: 'Montréal', country: 'Canada', flag: '🇨🇦', round: 5 },
   { id: 'monaco', source: 'mc-1929', name: 'Circuit de Monaco', city: 'Monaco', country: 'Monaco', flag: '🇲🇨', round: 6 },
@@ -95,7 +95,7 @@ const circuits = ROSTER.map((e) => {
 writeFileSync(new URL('../public/data/catalog.json', import.meta.url), JSON.stringify({
   box: BOX,
   calendar: { season: 2026, source: 'https://www.formula1.com/en/racing/2026', read: '2026-11-08', rounds: 23 },
-  attribution: 'Circuit outlines: bacinger/f1-circuits (MIT); Spa and Nürburgring GP from this site\'s own survey-based centerlines.',
+  attribution: 'Circuit outlines: bacinger/f1-circuits (MIT); Spa, Nürburgring GP and Suzuka from this site\'s own survey-based centerlines.',
   circuits,
 }));
 console.log(`catalog: ${circuits.length} circuits (${circuits.filter((c) => c.playable).length} playable)`);

@@ -1,4 +1,4 @@
-// The circuit being driven, chosen by the page URL (?track=spa | nurburgring-gp; Spa by default).
+// The circuit being driven, chosen by the page URL (?track=spa | nurburgring-gp | suzuka; Spa by default).
 // Its teaching data (turn names and stations, timing lines, road width and track limit) comes from
 // public/data/<id>-circuit.json; its baked assets are public/data/<id>-*.json. Changing circuit
 // reloads the page, so only one circuit's assets are ever loaded.
@@ -16,6 +16,7 @@ export interface Turn {
 export const CIRCUITS = [
   { id: 'spa', label: 'Spa-Francorchamps' },
   { id: 'nurburgring-gp', label: 'Nürburgring GP' },
+  { id: 'suzuka', label: 'Suzuka' },
 ];
 const requested = SETTINGS.track;
 export const CIRCUIT_ID = CIRCUITS.some((c) => c.id === requested) ? requested! : 'spa';
@@ -31,6 +32,9 @@ export let SECTORS_ESTIMATED = false; // sector lines are estimated thirds, not 
 export let CALLOUT_LEAD = 150; // m before turn-in that a turn's name appears
 export let ROAD_WIDTH = 12; // m (assumption, per circuit)
 export let TRACK_LIMIT = 7.2; // m from the centerline (car centre) before a lap is invalid
+// Simulation speed planner's share of the lateral envelope on this circuit, when it differs from the
+// car's (CarLimits.trackingMargin): a bigger reserve where quick direction changes need it (Suzuka).
+export let SIM_TRACKING_MARGIN: number | undefined;
 
 export async function loadCircuit() {
   const c = await (await fetch(asset('circuit.json'))).json();
@@ -44,4 +48,5 @@ export async function loadCircuit() {
   CALLOUT_LEAD = c.calloutLead;
   ROAD_WIDTH = c.roadWidth;
   TRACK_LIMIT = c.trackLimit;
+  SIM_TRACKING_MARGIN = c.simTrackingMargin;
 }

@@ -5,6 +5,9 @@
 // EPSG:3812 (the same CRS and local origin as the road and terrain), so the browser does no GIS work:
 // a vertex's texture coordinate is a linear function of its local X/Z (see `uv` in the JSON).
 import { mkdirSync } from "node:fs";
+import proj4 from "proj4";
+import jpeg from "jpeg-js";
+import { gsiTiles, tileXY, GSI_PHOTO_URL, GSI_LICENCE } from "./lib/gsi";
 
 const CAMPAIGN = "ORTHO_2023_ETE"; // SPW orthophotos, summer 2023 (full foliage, close to race season)
 const SERVICE = `https://geoservices.wallonie.be/arcgis/rest/services/IMAGERIE/${CAMPAIGN}/MapServer`;
@@ -14,7 +17,9 @@ const CATALOGUE = "https://geoportail.wallonie.be/catalogue/ad55c2ce-62ad-4c3c-b
 const CAMPAIGN_WINDOW = "2023-05-27/2023-06-25";
 const LICENCE = "CC BY 4.0";
 const MAX_SIDE = 4096; // px, one texture (EM #20686)
-// Circuit: `bun scripts/bake-ortho.ts [spa|nurburgring-gp]` (Spa by default).
+// Circuit: `bun scripts/bake-ortho.ts [spa|nurburgring-gp|suzuka]` (Spa by default).
+// Suzuka: GSI's seamless aerial photo tiles (Web Mercator, zoom 18, ~0.49 m/px there), resampled here
+// onto the circuit's EPSG:6674 grid (bilinear), since GSI serves no reprojecting map export.
 const CIRCUIT = process.argv[2] ?? "spa";
 const OUT_IMG = `public/data/${CIRCUIT}-ortho.jpg`;
 const OUT_META = `public/data/${CIRCUIT}-ortho.json`;
@@ -24,6 +29,7 @@ const RLP_META = "https://geobasis-rlp.de/data/dop20rgb/current/metadata";
 
 const terrain = JSON.parse(await Bun.file(`public/data/${CIRCUIT}-terrain.json`).text());
 const RLP = terrain.meta.sourceCrs === "EPSG:25832";
+const GSI = terrain.meta.sourceCrs === "EPSG:6674";
 const o = terrain.meta.localOrigin;
 const p: number[] = terrain.positions;
 let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
@@ -40,10 +46,53 @@ const url = RLP
   ? `${RLP_WMS}?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=rp_dop20&STYLES=&CRS=EPSG:25832&BBOX=${bbox.join(",")}&WIDTH=${width}&HEIGHT=${height}&FORMAT=image/jpeg`
   : `${SERVICE}/export?bbox=${bbox.join(",")}&bboxSR=3812&imageSR=3812&size=${width},${height}&format=jpg&f=image`;
 console.log(`exporting ${width}x${height} px at ${pixel.toFixed(3)} m/px`);
-const res = await fetch(url, { headers: { "User-Agent": "spa-kinesthetic-map-bake/1.0" } });
-if (!res.ok || !res.headers.get("content-type")?.includes("image")) throw new Error(`export failed: ${res.status} ${await res.text()}`);
 mkdirSync("public/data", { recursive: true });
-await Bun.write(OUT_IMG, await res.arrayBuffer());
+const GSI_Z = 18;
+let gsiRange = "";
+if (GSI) {
+  const crs = terrain.meta.sourceCrs;
+  const t = await gsiTiles(GSI_PHOTO_URL, "jpg", crs, bbox[0], bbox[1], bbox[2], bbox[3], GSI_Z);
+  gsiRange = `zoom ${GSI_Z} tiles x ${t.x0}-${t.x1}, y ${t.y0}-${t.y1} (${(t.x1 - t.x0 + 1) * (t.y1 - t.y0 + 1)} tiles)`;
+  console.log(`seamlessphoto: ${gsiRange}`);
+  const tiles = new Map<string, Uint8Array | null>();
+  const tile = (x: number, y: number) => {
+    const k = `${x}_${y}`;
+    if (!tiles.has(k)) {
+      const f = Bun.file(`${t.dir}/${k}.jpg`);
+      tiles.set(k, f.size ? jpeg.decode(new Uint8Array(require("node:fs").readFileSync(`${t.dir}/${k}.jpg`)), { useTArray: true, formatAsRGBA: true }).data : null);
+    }
+    return tiles.get(k)!;
+  };
+  // Colour of Web Mercator pixel (px, py) in zoom-18 pixel units (tile * 256 + pixel).
+  const at = (px: number, py: number, ch: number) => {
+    const d = tile(Math.floor(px / 256), Math.floor(py / 256));
+    return d ? d[((py % 256) * 256 + (px % 256)) * 4 + ch] : 0;
+  };
+  const rgba = new Uint8Array(width * height * 4);
+  // Mercator position of each output pixel centre: exact projection on a 16 px lattice, bilinear inside.
+  const S = 16, LW = Math.ceil(width / S) + 1, LH = Math.ceil(height / S) + 1;
+  const lat = new Float64Array(LW * LH * 2);
+  for (let j = 0; j < LH; j++) for (let i = 0; i < LW; i++) {
+    const e = bbox[0] + i * S * pixel, n = bbox[3] - j * S * pixel;
+    const [lo, la] = proj4(crs, "EPSG:4326", [e, n]) as [number, number];
+    const [mx, my] = tileXY(lo, la, GSI_Z);
+    lat[(j * LW + i) * 2] = mx * 256; lat[(j * LW + i) * 2 + 1] = my * 256;
+  }
+  for (let r = 0; r < height; r++) for (let c = 0; c < width; c++) {
+    const fx = (c + 0.5) / S, fy = (r + 0.5) / S, i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j;
+    const L = (ii: number, jj: number, k: number) => lat[(jj * LW + ii) * 2 + k];
+    const m = (k: number) => (L(i, j, k) * (1 - u) + L(i + 1, j, k) * u) * (1 - v) + (L(i, j + 1, k) * (1 - u) + L(i + 1, j + 1, k) * u) * v;
+    const gx = m(0) - 0.5, gy = m(1) - 0.5, x0 = Math.floor(gx), y0 = Math.floor(gy), a = gx - x0, b = gy - y0;
+    for (let ch = 0; ch < 3; ch++)
+      rgba[(r * width + c) * 4 + ch] = Math.round((at(x0, y0, ch) * (1 - a) + at(x0 + 1, y0, ch) * a) * (1 - b) + (at(x0, y0 + 1, ch) * (1 - a) + at(x0 + 1, y0 + 1, ch) * a) * b);
+    rgba[(r * width + c) * 4 + 3] = 255;
+  }
+  await Bun.write(OUT_IMG, jpeg.encode({ data: rgba, width, height }, 85).data);
+} else {
+  const res = await fetch(url, { headers: { "User-Agent": "spa-kinesthetic-map-bake/1.0" } });
+  if (!res.ok || !res.headers.get("content-type")?.includes("image")) throw new Error(`export failed: ${res.status} ${await res.text()}`);
+  await Bun.write(OUT_IMG, await res.arrayBuffer());
+}
 
 // RLP: the dates of the DOP20 2 km tiles under the image, from each tile's own metadata.
 const rlpTiles: { name: string; created: string | null; edition: string | null }[] = [];
@@ -58,7 +107,20 @@ if (RLP) {
       rlpTiles.push({ name, created, edition: xml.match(/<gmd:editionDate>\s*<gco:Date>([^<]+)/)?.[1] ?? null });
     }
 }
-const source = RLP
+const source = GSI
+  ? {
+      name: "GSI seamless aerial photos (シームレス空中写真, seamlessphoto)",
+      service: GSI_PHOTO_URL,
+      catalogue: "https://maps.gsi.go.jp/development/ichiran.html#seamlessphoto",
+      tiles: gsiRange,
+      campaignAcquisition: "not given per tile (GSI seamless mosaic of recent aerial photos)",
+      nativeResolutionM: 0.49,
+      licence: GSI_LICENCE,
+      attribution: `Aerial photos: 国土地理院 (GSI Japan) seamless photo, reprojected and resampled to ${pixel.toFixed(2)} m`,
+      crs: "EPSG:6674",
+      bbox6674: bbox.map((v) => +v.toFixed(2)),
+    }
+  : RLP
   ? {
       name: "LVermGeo RLP Digitale Orthophotos DOP20 (WMS rp_dop20)",
       service: RLP_WMS,

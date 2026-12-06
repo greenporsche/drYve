@@ -4,6 +4,7 @@ import type { Car } from './car';
 import type { LapTracker } from './lap';
 import { computeLine, lineFromOffsets, speedProfile, lapTime, type CarLimits } from './raceline';
 import { steerLock } from './car';
+import { SIM_TRACKING_MARGIN } from './circuit';
 
 const WHEELBASE = 3.3;
 const STEER_LAG = 0.28; // s, 1/STEER_IN in car.ts
@@ -62,6 +63,8 @@ export class Autopilot {
   // cmd: the driver state it reads (on, level) and writes (pedals, steering): the player's shared `auto`
   // by default, or a ghost car's own (F3).
   constructor(track: Track, limits: CarLimits, reference?: ArrayLike<number>, readonly cmd: AutoState = auto) {
+    // The circuit's own Simulation tracking margin, if it sets one (player autopilot and Bot ghost alike).
+    if (limits.limitAware && SIM_TRACKING_MARGIN !== undefined) limits = { ...limits, trackingMargin: SIM_TRACKING_MARGIN };
     this.limits = limits;
     this.n = track.centerline.distance.length;
     this.reference = reference ? lineFromOffsets(track, reference) : computeLine(track, 1);

@@ -1,5 +1,7 @@
 // Offline bake of the trees and buildings around the lap (scenery stage 3). Run after the terrain bake:
-//   bun scripts/bake-scenery.ts [spa|nurburgring-gp]   -> public/data/<circuit>-scenery.json
+//   bun scripts/bake-scenery.ts [spa|nurburgring-gp|suzuka]   -> public/data/<circuit>-scenery.json
+// Suzuka (GSI): there is no open surface model (tree tops, roofs) like SPW's MNS or RLP's DOM1, so it
+// has no trees, and buildings take 3 m per OSM building:levels, else 6 m, on the DEM5A ground.
 //
 // Heights come from the same SPW LiDAR survey as the ground: the surface model (MNS 2021-2022, 0.5 m:
 // tree tops and roofs) minus the terrain model (MNT 2021-2022: bare ground) gives what stands on the
@@ -16,6 +18,7 @@
 import { existsSync } from "node:fs";
 import proj4 from "proj4";
 import { rlpRaster } from "./lib/rlp";
+import { gsiDem } from "./lib/gsi";
 
 const RANGE = 220, ROAD_CLEAR = 14, STEP = 10; // m
 const MIN_TREE = 3, MAX_TREE = 45; // m
@@ -36,6 +39,7 @@ const lap = JSON.parse(await Bun.file(`public/data/${CIRCUIT}-lap.json`).text())
 const terrain = JSON.parse(await Bun.file(`public/data/${CIRCUIT}-terrain.json`).text());
 const CRS: string = terrain.meta.sourceCrs;
 const RLP = CRS === "EPSG:25832"; // Rhineland-Palatinate: DOM1 - DGM1 from 1 km tiles (scripts/lib/rlp.ts)
+const GSI = CRS === "EPSG:6674"; // Japan: GSI DEM5A ground only (scripts/lib/gsi.ts)
 const o = terrain.meta.localOrigin;
 const cl: number[] = lap.centerline.points;
 const N = cl.length / 3;
@@ -184,7 +188,11 @@ for (let x = Math.ceil(minX / STEP) * STEP; x <= maxX; x += STEP)
   }
 console.log(`${grid.length} tree grid points within ${RANGE} m of the lap`);
 const bPoints = footprints.flatMap((b) => [...samplesOf(b), ...b.ring]);
-if (RLP) {
+if (GSI) {
+  const dem = await gsiDem(CRS, o.easting + minX - 20, o.northing - maxZ - 20, o.easting + maxX + 20, o.northing - minZ + 20);
+  ground = (x, z) => dem.sample(x + o.easting, o.northing - z) - o.height;
+  standing = () => NaN; // no surface model: no trees, buildings by levels or 6 m
+} else if (RLP) {
   const box = [o.easting + minX - 2, o.northing - maxZ - 2, o.easting + maxX + 2, o.northing - minZ + 2] as const;
   const dgm = await rlpRaster("dgm1", ...box), dom = await rlpRaster("dom1", ...box);
   ground = (x, z) => dgm.sample(x + o.easting, o.northing - z) - o.height;
@@ -217,7 +225,10 @@ await Bun.write(
   JSON.stringify({
     meta: {
       localOrigin: o,
-      sources: rlpMeta ? {
+      sources: GSI ? {
+        heights: "none: GSI publishes no open surface model; building heights from OSM building:levels (3 m each) or 6 m; ground from GSI DEM5A (国土地理院)",
+        footprints: "© OpenStreetMap contributors (ODbL), building ways",
+      } : rlpMeta ? {
         heights: "LVermGeo RLP DOM1 minus DGM1, 1 m (dl-de/by-2-0)",
         dom: `https://geobasis-rlp.de/data/dom1/current/tif/ (${[...new Set(rlpMeta.dom.map((m) => m.acquired))].join(", ")}; ${[...new Set(rlpMeta.dom.map((m) => m.heightDatum))].join(", ")})`,
         dgm: `https://geobasis-rlp.de/data/dgm1/current/tif/ (${[...new Set(rlpMeta.dgm.map((m) => m.acquired))].join(", ")}; ${[...new Set(rlpMeta.dgm.map((m) => m.heightDatum))].join(", ")})`,
@@ -229,7 +240,11 @@ await Bun.write(
         mnt: MNT,
         footprints: "© OpenStreetMap contributors (ODbL), building ways via Overpass",
       },
-      notes: [
+      notes: GSI ? [
+        "Trees: none (no open surface model in Japan's GSI data).",
+        `Buildings: OSM footprints; height = 3 m per building:levels, else 6 m; base = lowest DEM5A ground under the corners. Footprints within ${ROAD_CLEAR} m of the centreline (bridges, roofs over the road) are dropped.`,
+        "Visual only; nothing here is collided with.",
+      ] : [
         `Trees: ${STEP} m grid points ${ROAD_CLEAR}-${RANGE} m from the lap centreline with ${MIN_TREE}-${MAX_TREE} m standing height (MNS - MNT), outside building footprints.`,
         "Buildings: OSM footprints; height = median MNS - MNT inside the footprint, else 3 m per level, else 6 m; base = lowest ground under the corners. Footprints within ${ROAD_CLEAR} m of the centreline (bridges, roofs over the road) are dropped.",
         "Visual only; nothing here is collided with.",

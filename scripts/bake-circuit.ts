@@ -13,8 +13,8 @@ const ID = process.argv[2] ?? "nurburgring-gp";
 // `guide`: published track-guide turn numbers and names, one per detected corner in race order (a
 // detected corner can span two official turns, e.g. "8-9"). Checked against the OSM-named corners
 // (Ford-Kurve, Michael-Schumacher-S, the chicane) so the detected order lines up with the guide's.
-type Guide = { source: string; turns: [string, string][] };
-const CFG: Record<string, { name: string; short: string; bacinger: string; osm: string; roadWidth: number; trackLimit: number; guide?: Guide }> = {
+type Guide = { source: string; turns: [string, string][]; numbering?: string };
+const CFG: Record<string, { name: string; short: string; bacinger: string; osm: string; roadWidth: number; trackLimit: number; guide?: Guide; simTrackingMargin?: number }> = {
   "nurburgring-gp": {
     name: "Nürburgring Grand Prix circuit",
     short: "Nürburgring GP",
@@ -34,10 +34,38 @@ const CFG: Record<string, { name: string; short: string; bacinger: string; osm: 
       ],
     },
   },
+  suzuka: {
+    name: "Suzuka International Racing Course",
+    short: "Suzuka",
+    bacinger: "jp-1962",
+    osm: "osm-suzuka-rel.json",
+    roadWidth: 12,
+    trackLimit: 7.2,
+    // Simulation autopilot plans corners at 72% of the lateral envelope here (the car's default is
+    // 95%, src/carconfig.ts): above that its driver oscillates out of the track through Suzuka's quick
+    // direction changes (T2, Dunlop, 200R) with all four wheels on the road. At 0.72 levels 1-5 each
+    // drove five consecutive valid laps, standing and flying, still faster level by level (EM #337, #338).
+    simTrackingMargin: 0.72,
+    // The classic corner names, as on Suzuka Circuit's course guide (suzukacircuit.jp/eng/course_s/).
+    // Several now carry sponsor names in OSM (NIPPO Corner = Dunlop, NISSIN Brake Hairpin, Hitachi
+    // Astemo Chicane = Casio Triangle), kept as osmName. The fast left kink under the bridge after
+    // Degner and the flat-out West straight curves aren't detected corners.
+    guide: {
+      source: "Suzuka Circuit course guide (classic names)",
+      numbering: "numbered 1-17 in race order from the control line, not the FIA turn numbering",
+      turns: [
+        ["1", "First Curve"], ["2", "Second Curve"], ["3", "S Curves"], ["4", "S Curves"], ["5", "S Curves"],
+        ["6", "Reverse Bank"], ["7", "Dunlop Curve"], ["8", "Degner 1"], ["9", "Degner 2"], ["10", "Hairpin"],
+        ["11", "200R"], ["12", "Spoon Curve"], ["13", "Spoon Curve"], ["14", "130R"], ["15", "Casio Triangle"],
+        ["16", "Casio Triangle"], ["17", "Final Curve"],
+      ],
+    },
+  },
 };
 const cfg = CFG[ID];
 if (!cfg) throw new Error(`unknown circuit ${ID}`);
 proj4.defs("EPSG:25832", "+proj=utm +zone=32 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs");
+proj4.defs("EPSG:6674", "+proj=tmerc +lat_0=36 +lon_0=136 +k=0.9999 +x_0=0 +y_0=0 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs");
 
 const lap = JSON.parse(await Bun.file(`public/data/${ID}-lap.json`).text());
 const o = lap.meta.localOrigin, pts: number[] = lap.centerline.points, dist: number[] = lap.centerline.distance, N = dist.length;
@@ -117,9 +145,12 @@ const out = {
   calloutLead: 150,
   roadWidth: cfg.roadWidth,
   trackLimit: cfg.trackLimit,
+  ...(cfg.simTrackingMargin ? { simTrackingMargin: cfg.simTrackingMargin } : {}),
   notes: [
     cfg.guide
-      ? `Corners found from centerline curvature (${turns.length}); numbers and names from ${cfg.guide.source} (not an FIA document), matched in race order; osmName is the OSM way name where one exists.`
+      ? cfg.guide.numbering
+        ? `Corners found from centerline curvature (${turns.length}); names from ${cfg.guide.source}, matched in race order and ${cfg.guide.numbering}; osmName is the OSM way name where one exists.`
+        : `Corners found from centerline curvature (${turns.length}); numbers and names from ${cfg.guide.source} (not an FIA document), matched in race order; osmName is the OSM way name where one exists.`
       : `Corners found from centerline curvature (${turns.length}), numbered in race order from the control line and named after the OSM way they sit on where it has a name; not the official FIA turn numbering.`,
     `Control (start/finish) line at station ${CONTROL} m: first point of the bacinger/f1-circuits ${cfg.bacinger} centerline (${sf.d.toFixed(1)} m from ours). Start line (grid front) assumed ${START_AHEAD} m after it, so the grid sits past the control line as at Spa.`,
     "Sector lines split the lap into approximate thirds (official sector points not sourced).",

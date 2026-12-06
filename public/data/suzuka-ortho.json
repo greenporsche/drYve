@@ -1,0 +1,36 @@
+{
+  "image": "/data/suzuka-ortho.jpg",
+  "width": 4096,
+  "height": 2620,
+  "metresPerPixel": 0.6299,
+  "source": {
+    "name": "GSI seamless aerial photos (シームレス空中写真, seamlessphoto)",
+    "service": "https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg",
+    "catalogue": "https://maps.gsi.go.jp/development/ichiran.html#seamlessphoto",
+    "tiles": "zoom 18 tiles x 230481-230502, y 103966-103980 (330 tiles)",
+    "campaignAcquisition": "not given per tile (GSI seamless mosaic of recent aerial photos)",
+    "nativeResolutionM": 0.49,
+    "licence": "GSI Japan terms of use (compatible with CC BY 4.0)",
+    "attribution": "Aerial photos: 国土地理院 (GSI Japan) seamless photo, reprojected and resampled to 0.63 m",
+    "crs": "EPSG:6674",
+    "bbox6674": [
+      47428.17,
+      -128974.98,
+      50008.17,
+      -127324.98
+    ]
+  },
+  "localOrigin": {
+    "crs": "EPSG:6674",
+    "easting": 49138.17,
+    "northing": -127894.98,
+    "height": 44.58
+  },
+  "bounds": {
+    "minX": -1710,
+    "maxX": 870,
+    "minZ": -570,
+    "maxZ": 1080
+  },
+  "uv": "u = (x - minX) / (maxX - minX); v = 1 - (z - minZ) / (maxZ - minZ)"
+}

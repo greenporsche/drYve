@@ -113,7 +113,7 @@ async function start() {
   let photoOn = true;
   // Trees (T) and buildings (B): their own visual groups, from LiDAR heights and OSM footprints.
   const scenery: SceneryData | null = await fetch(asset('scenery.json')).then((r) => r.json()).catch(() => null);
-  const trees = scenery ? buildTrees(scenery) : null;
+  const trees = scenery?.trees.length ? buildTrees(scenery) : null; // none baked (Suzuka): the layer is unavailable
   const buildings = scenery ? buildBuildings(scenery) : null;
   if (trees) drawn.add(trees);
   if (buildings) drawn.add(buildings);

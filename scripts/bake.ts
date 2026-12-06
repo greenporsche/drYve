@@ -2,8 +2,9 @@
 // Run: bun scripts/bake.ts lap              Spa full closed lap -> public/data/spa-lap.json
 //      bun scripts/bake.ts eau-rouge        Spa La Source -> Les Combes stretch -> public/data/eau-rouge.json
 //      bun scripts/bake.ts nurburgring-gp   Nürburgring GP circuit -> public/data/nurburgring-gp-lap.json
+//      bun scripts/bake.ts suzuka           Suzuka GP circuit -> public/data/suzuka-lap.json
 // Height sources: Spa = SPW Wallonia MNT (below); Nürburgring = LVermGeo RLP DGM1 tiles
-// (scripts/lib/rlp.ts).
+// (scripts/lib/rlp.ts); Suzuka = GSI DEM5A tiles (scripts/lib/gsi.ts).
 // Raw downloads are cached under data/raw/.
 //
 // Centerline: OpenStreetMap highway=raceway ways (Overpass), chained in race direction.
@@ -15,6 +16,7 @@
 import proj4 from "proj4";
 import { mkdirSync, existsSync } from "node:fs";
 import { rlpRaster, RLP_LICENCE, RLP_ATTRIBUTION } from "./lib/rlp";
+import { gsiDem, GSI_LICENCE, GSI_ATTRIBUTION, GSI_DEM_URL } from "./lib/gsi";
 
 const RAW = "data/raw";
 mkdirSync(RAW, { recursive: true });
@@ -86,6 +88,24 @@ const CONFIGS = {
     roadWidth: 12,
     bacinger: "de-1927",
   },
+  // Suzuka International Racing Course, full Grand Prix course (OSM circuit relation 284570 without its
+  // pit lane member), closed loop from the start of the Main straight way. A figure eight: the road
+  // from Spoon to 130R crosses over the road from Degner 2 to the hairpin on a bridge (OSM way
+  // 175231434, bridge=yes). Road width 12 m is an assumption, as at Spa.
+  suzuka: {
+    out: "public/data/suzuka-lap.json",
+    name: "Suzuka: Grand Prix circuit",
+    relation: 284570,
+    skipRoles: ["pit_lane"],
+    startWay: 183391665,
+    ways: [] as number[],
+    closed: true,
+    runUp: 0,
+    tileNote: "",
+    source: "gsi",
+    roadWidth: 12,
+    bacinger: "jp-1962",
+  },
 };
 const CFG = CONFIGS[(process.argv[2] ?? "lap") as keyof typeof CONFIGS];
 if (!CFG) throw new Error(`unknown config ${process.argv[2]}; use one of ${Object.keys(CONFIGS)}`);
@@ -93,6 +113,7 @@ const OUT = CFG.out;
 ROAD_W = CFG.roadWidth;
 const ROAD_COLS = [-1, -0.5, 0, 0.5, 1].map((f) => (f * ROAD_W) / 2); // lateral offsets, + = right of travel
 const RLP = CFG.source === "rlp";
+const GSI = CFG.source === "gsi";
 const RELATION: number | undefined = (CFG as { relation?: number }).relation;
 let WAY_IDS: number[] = [...CFG.ways];
 const OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"];
@@ -105,8 +126,10 @@ proj4.defs(
     "+x_0=649328 +y_0=665262 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs",
 );
 proj4.defs("EPSG:25832", "+proj=utm +zone=32 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs");
-const CRS = RLP ? "EPSG:25832" : "EPSG:3812";
-// Geographic to the circuit's metric CRS (Belgian Lambert 2008 at Spa, UTM 32N at the Nürburgring).
+// EPSG:6674 (Japan Plane Rectangular CS VI) is defined in scripts/lib/gsi.ts.
+const CRS = RLP ? "EPSG:25832" : GSI ? "EPSG:6674" : "EPSG:3812";
+// Geographic to the circuit's metric CRS (Belgian Lambert 2008 at Spa, UTM 32N at the Nürburgring,
+// Japan Plane Rectangular CS VI at Suzuka).
 const toLambert = (lon: number, lat: number) => proj4("EPSG:4326", CRS, [lon, lat]) as [number, number];
 
 type P = [number, number]; // easting, northing
@@ -136,7 +159,10 @@ const bacinger = await cached(`bacinger-${CFG.bacinger}.geojson`, async () => (a
 // A relation's ways are not always listed in race order (the GP relation lists the NGK chicane last):
 // chain them by connectivity from its first member, following one-way directions.
 if (RELATION) {
-  const members: number[] = osm.elements.find((e: any) => e.type === "relation").members.filter((m: any) => m.type === "way").map((m: any) => m.ref);
+  const skip: string[] = (CFG as { skipRoles?: string[] }).skipRoles ?? [];
+  let members: number[] = osm.elements.find((e: any) => e.type === "relation").members.filter((m: any) => m.type === "way" && !skip.includes(m.role)).map((m: any) => m.ref);
+  const startWay = (CFG as { startWay?: number }).startWay;
+  if (startWay) members = [startWay, ...members.filter((id) => id !== startWay)];
   const geom = new Map<number, { lat: number; lon: number }[]>(osm.elements.filter((e: any) => e.type === "way").map((w: any) => [w.id, w.geometry]));
   const near = (a: { lat: number; lon: number }, b: { lat: number; lon: number }) => { const [x1, y1] = toLambert(a.lon, a.lat), [x2, y2] = toLambert(b.lon, b.lat); return Math.hypot(x1 - x2, y1 - y2) < 0.5; };
   const order = [members[0]], left = new Set(members.slice(1));
@@ -354,6 +380,10 @@ if (RLP) {
   const r = await rlpRaster("dgm1", Math.min(...xs) - 5, Math.min(...ys) - 5, Math.max(...xs) + 5, Math.max(...ys) + 5);
   dtm = (p) => r.sample(p[0], p[1]);
   rlpMetas = r.metas;
+} else if (GSI) {
+  const all = [...plan, ...shoulderPts.flat()], xs = all.map((p) => p[0]), ys = all.map((p) => p[1]);
+  const r = await gsiDem(CRS, Math.min(...xs) - 20, Math.min(...ys) - 20, Math.max(...xs) + 20, Math.max(...ys) + 20);
+  dtm = (p) => r.sample(p[0], p[1]);
 } else await fillCells([...plan.flatMap(cellKeys), ...shoulderPts.flat().flatMap(cellKeys)]);
 
 // Centerline heights: bilinear DTM, then a 5-sample (+-4 m) moving average along distance.
@@ -365,24 +395,52 @@ const hSource = hRaw.slice(); // the terrain model's own heights, before any bri
 const bridgeLines: P[][] = WAY_IDS.filter((id) => ways.get(id).tags?.bridge === "yes").map((id) =>
   (ways.get(id).geometry as { lat: number; lon: number }[]).map((g) => toLambert(g.lon, g.lat)),
 );
-const onBridge = plan.map((p) => bridgeLines.some((l) => distToPolyline(p, l) < 3));
+// A sample is on a deck when it is within 3 m of the bridge way AND runs along it: where the circuit
+// crosses itself (Suzuka), the road passing under the bridge is also within 3 m of it, but crosses it.
+const alongBridge = (k: number, l: P[]) => {
+  const a = plan[nb(k - 1, N)], b = plan[nb(k + 1, N)], tx = b[0] - a[0], ty = b[1] - a[1];
+  let best = Infinity, cos = 0;
+  for (let i = 0; i < l.length - 1; i++) {
+    const d = distToPolyline(plan[k], [l[i], l[i + 1]]);
+    if (d < best) (best = d), (cos = Math.abs(tx * (l[i + 1][0] - l[i][0]) + ty * (l[i + 1][1] - l[i][1])) / (Math.hypot(tx, ty) * Math.hypot(l[i + 1][0] - l[i][0], l[i + 1][1] - l[i][1]) || 1));
+  }
+  return best < 3 && cos > Math.cos(Math.PI / 6);
+};
+const onBridge = plan.map((_, k) => bridgeLines.some((l) => alongBridge(k, l)));
 const bridgeRuns: [number, number][] = [];
 for (let k = 0; k < N; k++) if (onBridge[k] && !onBridge[nb(k - 1, N)]) {
   let e = k;
   while (onBridge[nb(e + 1, N)] && e - k < N) e++;
   bridgeRuns.push([k, e]);
 }
+// Where the circuit crosses itself (Suzuka), the deck spans the whole road below, shoulders included,
+// plus a margin: extend the run until its shoulder edges are CROSS_CLEAR m outside the lower road's
+// footprint, so the ground there belongs to the lower road alone (the terrain bake leaves the deck
+// out of the ground's boundary) and the deck ends sit on the ground.
+const CROSS_CLEAR = 4; // m
+const overRoad = (k: number) => shoulderPts[k].some((q) => plan.some((c, j) => Math.abs(nb(j - k + N / 2, N) - N / 2) > 100 && Math.hypot(q[0] - c[0], q[1] - c[1]) < outerOff + CROSS_CLEAR));
+const crossingExtended: number[] = [];
+const crossingDecks: [number, number][] = []; // section ranges (inclusive) of decks over the circuit itself
+for (const run of bridgeRuns) {
+  if (!overRoad(run[0]) && !overRoad(run[1])) continue;
+  const was = run[1] - run[0];
+  while (overRoad(nb(run[0] - 1, N))) run[0]--;
+  while (overRoad(nb(run[1] + 1, N))) run[1]++;
+  for (let k = run[0]; k <= run[1]; k++) onBridge[nb(k, N)] = true;
+  crossingExtended.push((run[1] - run[0] - was) * SPACING);
+  crossingDecks.push([nb(run[0], N), nb(run[1], N)]);
+}
 for (const [a, b] of bridgeRuns) {
   const i0 = nb(a - 1, N), i1 = nb(b + 1, N), span = b - a + 2;
   for (let k = a; k <= b; k++) hRaw[nb(k, N)] = hRaw[i0] + ((hRaw[i1] - hRaw[i0]) * (k - a + 1)) / span;
 }
-// Unmarked structures (RLP): DGM1 removes every bridge, including where the track passes over an
+// Unmarked structures (RLP, GSI): DGM1 and DEM5A remove every bridge, including where the track passes over an
 // underpass that OSM tags on the road below, leaving a pit in the road profile. Where the road sits
 // more than DIP_M below the straight line between points up to DIP_SPAN either side, bridge it the
 // same way (a real road surface doesn't drop metres and climb back within a few tens of metres).
 const DIP_M = 1.0, DIP_SPAN = 15; // m below the chord; samples each side (30 m at 2 m spacing): bridge-length pits only
 const dipRuns: [number, number][] = [];
-if (RLP) {
+if (RLP || GSI) {
   const inDip = plan.map(() => false);
   for (let k = 0; k < N; k++)
     for (let w = 3; w <= DIP_SPAN; w++) {
@@ -411,7 +469,7 @@ const h = movingAvg(hRaw, 2);
 // a vertical curve, as real bridge approaches have.
 const BLEND = 6; // samples (12 m)
 const blended: number[] = [];
-if (RLP) {
+if (RLP || GSI) {
   const wide = movingAvg(hRaw, BLEND);
   for (const [a, b] of [...bridgeRuns, ...dipRuns]) for (const end of [a, b + 1])
     for (let k = end - BLEND; k <= end + BLEND; k++) { const i = nb(k, N); if (!blended.includes(i)) (h[i] = wide[i]), blended.push(i); }
@@ -505,7 +563,15 @@ function narrowedRanges(): string {
 const out = {
   meta: {
     name: CFG.name,
-    elevationSource: RLP ? {
+    elevationSource: GSI ? {
+      title: "GSI Digital Elevation Model DEM5A (5 m grid, airborne laser survey, ground surface)",
+      url: "https://maps.gsi.go.jp/development/ichiran.html#dem",
+      service: GSI_DEM_URL + " (zoom 15 text tiles)",
+      acquisitionDates: "not given per tile (GSI DEM5A, laser survey)",
+      resolutionM: 5,
+      license: GSI_LICENCE,
+      attribution: GSI_ATTRIBUTION,
+    } : RLP ? {
       title: "LVermGeo RLP Digitales Geländemodell DGM1 (1 m, laser scanning)",
       url: "https://geoshop.rlp.de/digitale_gelaendemodelle/digitale_gelaendemodelle_dgm.html",
       service: "https://geobasis-rlp.de/data/dgm1/current/tif/ (1 km GeoTIFF tiles)",
@@ -530,7 +596,7 @@ const out = {
       retrieved: `OSM data as of ${osmStamp}`,
     },
     sourceCrs: CRS,
-    heightDatum: RLP ? [...new Set(rlpMetas.map((m) => m.heightDatum))].join(", ") + " (DHHN2016 normal heights)" : "Ostend height (DNG/TAW), EPSG:5710",
+    heightDatum: GSI ? "Tokyo Bay mean sea level (T.P., JGD2011 vertical)" : RLP ? [...new Set(rlpMetas.map((m) => m.heightDatum))].join(", ") + " (DHHN2016 normal heights)" : "Ostend height (DNG/TAW), EPSG:5710",
     localOrigin: { crs: CRS, easting: r2(origin.e), northing: r2(origin.n), height: r2(origin.h) },
     axes: "X east, Y up, Z south (Z = -(northing - origin.northing)); metres",
     roadWidthM: ROAD_W,
@@ -554,21 +620,25 @@ const out = {
       },
     } : {}),
     ...(CLOSED ? { closed: true } : {}),
+    ...(crossingDecks.length ? { crossingDecks: { sections: crossingDecks, note: "cross-section index ranges (inclusive) of bridge decks over the circuit itself: the ground's boundary leaves them out (scripts/bake-terrain.ts)" } } : {}),
     heightSmoothing:
       "Centerline height = bilinear DTM sample, then 5-sample (±4 m) moving average along distance. " +
       "Plan line: OSM nodes resampled at 1 m and smoothed with a ±4 m moving average before resampling at 2 m. " +
       "Shoulder outer edge = raw bilinear DTM.",
     notes: [
       CLOSED
-        ? `Closed loop starting at ${RLP ? `the first member way of OSM relation ${RELATION}` : "the Bus Stop chicane exit"}; the last cross-section joins the first (seam step ${seamStep!.plan} m in plan, ${seamStep!.height} m in height).`
+        ? `Closed loop starting at ${RELATION ? `the first member way of OSM relation ${RELATION}${(CFG as { startWay?: number }).startWay ? ` (way ${(CFG as { startWay?: number }).startWay})` : ""}` : "the Bus Stop chicane exit"}; the last cross-section joins the first (seam step ${seamStep!.plan} m in plan, ${seamStep!.height} m in height).`
         : `Starts ${CFG.runUp} m before the La Source braking point on the pit straight; ends at the start of OSM way 'Les Combes' (turn-in), so the whole Kemmel braking zone is included.`,
       `Road width ${ROAD_W} m is an assumption (FIA minimum for new permanent circuits); the real width varies along the circuit.`,
-      RLP
+      GSI
+        ? "DTM read from GSI's DEM5A zoom-15 text tiles (Web Mercator, ~4 m pixels at Suzuka; bilinear between pixel centres)."
+        : RLP
         ? "DTM read from the official 1 km DGM1 GeoTIFF tiles (bilinear between 1 m cell centres)."
         : "DTM read cell-by-cell through the MapServer identify operation (raw 0.5 m cell values); SPW offers no bbox GeoTIFF export.",
       bridgeRuns.length
         ? `Bridge decks (OSM bridge=yes; the terrain model excludes bridges): road and shoulder height interpolated linearly between the ground at each end, at stations ${bridgeRuns.map(([a, b]) => `${Math.round(distance[a])}-${Math.round(distance[b])} m`).join(", ")}.`
         : "No bridge decks on this route.",
+      ...(crossingExtended.length ? [`Where the circuit crosses itself, the deck is extended (by ${crossingExtended.map((m) => `${m} m`).join(", ")} in all) until its shoulder edges are ${CROSS_CLEAR} m outside the road below, so the ground under it belongs to the lower road.`] : []),
       ...(dipRuns.length ? [`Unmarked structures (the DGM removes bridges also where the road below carries the tag): road profile pits more than ${DIP_M} m below the chord over up to ${DIP_SPAN * 2 * SPACING} m bridged linearly, deck and shoulders, at stations ${dipRuns.map(([a, b]) => `${Math.round(distance[a])}-${Math.round(distance[b])} m`).join(", ")}.`] : []),
       offsetNote,
       `Inside shoulder narrowed to 70% of local turn radius on ${narrowed.length} sections (${CLOSED ? `stations ${narrowedRanges()}` : "La Source hairpin"}) so it does not cross itself; ${folds} triangles fold over in plan view.`,
