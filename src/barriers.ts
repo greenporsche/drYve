@@ -37,8 +37,9 @@ function offsetAt(cfg: Barriers, side: 'left' | 'right', s: number) {
   return off;
 }
 
-// Per section and side (0 left, 1 right): the inner face's foot point at road-edge height, and the
-// outward unit vector (from the road edge toward that side's shoulder).
+// Per section and side (0 left, 1 right): the inner face's foot point at the road edge's height (so the
+// wall runs level with the road, PO #408, EM #410), and the outward unit vector (from the road edge
+// toward that side's shoulder).
 export function barrierLine(track: Track, cfg: Barriers) {
   const p = track.positions, n = p.length / 3 / COLS, d = track.centerline.distance;
   const line: { x: number; y: number; z: number; ox: number; oz: number }[][] = [];
@@ -46,8 +47,8 @@ export function barrierLine(track: Track, cfg: Barriers) {
     line.push((['left', 'right'] as const).map((side, i) => {
       const e = (k * COLS + (i ? COLS - 2 : 1)) * 3, o = (k * COLS + (i ? COLS - 1 : 0)) * 3;
       const dx = p[o] - p[e], dz = p[o + 2] - p[e + 2], len = Math.hypot(dx, dz);
-      const off = offsetAt(cfg, side, d[k]), f = Math.min(1, off / len);
-      return { x: p[e] + (dx / len) * off, y: p[e + 1] + (p[o + 1] - p[e + 1]) * f, z: p[e + 2] + (dz / len) * off, ox: dx / len, oz: dz / len };
+      const off = offsetAt(cfg, side, d[k]);
+      return { x: p[e] + (dx / len) * off, y: p[e + 1], z: p[e + 2] + (dz / len) * off, ox: dx / len, oz: dz / len };
     }));
   }
   return line;

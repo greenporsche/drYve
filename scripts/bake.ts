@@ -138,6 +138,9 @@ const CONFIGS = {
     // curvature p95 0.0125/m against 0.0025/m at the other circuits) that lift the wheels off under
     // braking; at +-16 m it is 0.005/m, like theirs.
     heightSmoothing: 8,
+    // Street circuit: the shoulders are level with the road edge, like the pavement between the road and
+    // the barriers (PO #408, EM #410), not the IGN hillside, which made the barriers saw up and down.
+    levelShoulders: true,
     roadWidth: 10,
     bacinger: "mc-1929",
   },
@@ -574,12 +577,13 @@ const positions: number[] = [];
 // (Monaco: edges over the harbour, where IGN's model stops at the sea wall).
 let seaEdges = 0;
 const groundAt = (p: P, k: number) => { const v = dtm(p); return Number.isFinite(v) ? v : (seaEdges++, h[k]); };
+const LEVEL_SHOULDERS = !!(CFG as { levelShoulders?: boolean }).levelShoulders;
 for (let k = 0; k < N; k++) {
   // On a bridge the shoulders are the deck too (the ground below would be a drop).
-  positions.push(...local(shoulderPts[k][0], onBridge[k] ? h[k] : groundAt(shoulderPts[k][0], k)));
+  positions.push(...local(shoulderPts[k][0], onBridge[k] || LEVEL_SHOULDERS ? h[k] : groundAt(shoulderPts[k][0], k)));
   const [wl, wr] = halfW[k];
   for (const off of [-wl, -wl / 2, 0, wr / 2, wr]) positions.push(...local(offsetPt(k, off), h[k]));
-  positions.push(...local(shoulderPts[k][1], onBridge[k] ? h[k] : groundAt(shoulderPts[k][1], k)));
+  positions.push(...local(shoulderPts[k][1], onBridge[k] || LEVEL_SHOULDERS ? h[k] : groundAt(shoulderPts[k][1], k)));
 }
 
 // Quad between column c and c+1 of sections k and k+1. Columns increase to the right of travel.
@@ -737,7 +741,8 @@ const out = {
       ...(tunnelRuns.length ? [`Tunnel (OSM tunnel=yes; the terrain model is the ground above): road and floor height estimated linearly between the ground at the two portals, at stations ${tunnelRuns.map(([a, b]) => `${Math.round(distance[a])}-${Math.round(distance[b])} m`).join(", ")}.`] : []),
       ...(crossingExtended.length ? [`Where the circuit crosses itself, the deck is extended (by ${crossingExtended.map((m) => `${m} m`).join(", ")} in all) until its shoulder edges are ${CROSS_CLEAR} m outside the road below, so the ground under it belongs to the lower road.`] : []),
       ...(dipRuns.length ? [`Unmarked structures (the DGM removes bridges also where the road below carries the tag): road profile pits more than ${DIP_M} m below the chord over up to ${DIP_SPAN * 2 * SPACING} m bridged linearly, deck and shoulders, at stations ${dipRuns.map(([a, b]) => `${Math.round(distance[a])}-${Math.round(distance[b])} m`).join(", ")}.`] : []),
-      ...(seaEdges ? [`${seaEdges} shoulder edge points have no terrain-model value (over the sea): they take the road's height.`] : []),
+      ...(LEVEL_SHOULDERS ? ["Shoulders level with the road edge (a street circuit's pavement up to the barriers), not the terrain model's ground; the terrain meets them at their outer edge."] : []),
+      ...(seaEdges && !LEVEL_SHOULDERS ? [`${seaEdges} shoulder edge points have no terrain-model value (over the sea): they take the road's height.`] : []),
       offsetNote,
       `Inside shoulder narrowed to 70% of local turn radius on ${narrowed.length} sections (${CLOSED ? `stations ${narrowedRanges()}` : "La Source hairpin"}) so it does not cross itself; ${folds} triangles fold over in plan view.`,
     ],

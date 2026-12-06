@@ -280,8 +280,31 @@ const inFold = (a: number, b: number, c: number) => {
 };
 // Around a cut fold the ribbon's twisted shoulder doesn't cover what its outline suggests: keep every
 // ground face there (overlapping the inner shoulder a little) so no hole can open.
-const tris = allTris.filter(([a, b, c]) => inFold(a, b, c) || !covered(a, b, c));
-console.log(`removed ${allTris.length - tris.length} faces inside the ribbon`);
+// Monaco (levelled shoulders, PO #408): where a fold was cut, a kept face (at the fold, or only partly
+// covered) can span the road from hillside vertices and stand above it (up to 0.7 m at the Grand Hotel
+// Hairpin, EM #413, #414). Drop any kept face that rises above the ribbon anywhere over it, and grow the
+// fold box around it (or add one) to cover the face, so the patch below fills it.
+const aboveRibbon = (a: number, b: number, c: number) => {
+  const ws = [[1 / 3, 1 / 3, 1 / 3], [0.5, 0.5, 0], [0, 0.5, 0.5], [0.5, 0, 0.5], [0.9, 0.05, 0.05], [0.05, 0.9, 0.05], [0.05, 0.05, 0.9]];
+  return ws.some(([u, v, w]) => {
+    const x = u * pts2[a][0] + v * pts2[b][0] + w * pts2[c][0], z = u * pts2[a][1] + v * pts2[b][1] + w * pts2[c][1];
+    return u * heights[a] + v * heights[b] + w * heights[c] > ribbonFloor(x, z) + 0.02;
+  });
+};
+let droppedAbove = 0;
+const tris = allTris.filter(([a, b, c]) => {
+  if (!inFold(a, b, c) && covered(a, b, c)) return false;
+  if (!IGN || !aboveRibbon(a, b, c)) return true;
+  const xs = [pts2[a][0], pts2[b][0], pts2[c][0]], zs = [pts2[a][1], pts2[b][1], pts2[c][1]];
+  const cx = (xs[0] + xs[1] + xs[2]) / 3, cz = (zs[0] + zs[1] + zs[2]) / 3;
+  let box = foldBoxes.find(([x0, z0, x1, z1]) => cx >= x0 && cx <= x1 && cz >= z0 && cz <= z1);
+  if (!box) foldBoxes.push((box = [Math.floor(Math.min(...xs)), Math.floor(Math.min(...zs)), Math.ceil(Math.max(...xs)), Math.ceil(Math.max(...zs))]));
+  box[0] = Math.min(box[0], Math.floor(Math.min(...xs))); box[1] = Math.min(box[1], Math.floor(Math.min(...zs)));
+  box[2] = Math.max(box[2], Math.ceil(Math.max(...xs))); box[3] = Math.max(box[3], Math.ceil(Math.max(...zs)));
+  droppedAbove++;
+  return false;
+});
+console.log(`removed ${allTris.length - tris.length} faces inside the ribbon${droppedAbove ? ` (${droppedAbove} kept faces above the road)` : ""}`);
 
 // ---------- geometry ----------
 const r2 = (v: number) => Math.round(v * 100) / 100;
