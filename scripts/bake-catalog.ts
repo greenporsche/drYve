@@ -22,7 +22,7 @@ const ROSTER: Entry[] = [
   { id: 'monaco', source: 'mc-1929', name: 'Circuit de Monaco', city: 'Monaco', country: 'Monaco', flag: '🇲🇨', round: 6, playable: 'monaco' },
   { id: 'barcelona', source: 'es-1991', name: 'Circuit de Barcelona-Catalunya', city: 'Barcelona', country: 'Spain', flag: '🇪🇸', round: 7 },
   { id: 'red-bull-ring', source: 'at-1969', name: 'Red Bull Ring', city: 'Spielberg', country: 'Austria', flag: '🇦🇹', round: 8 },
-  { id: 'silverstone', source: 'gb-1948', name: 'Silverstone', city: 'Silverstone', country: 'Great Britain', flag: '🇬🇧', round: 9 },
+  { id: 'silverstone', source: 'gb-1948', name: 'Silverstone', city: 'Silverstone', country: 'Great Britain', flag: '🇬🇧', round: 9, playable: 'silverstone' },
   { id: 'hungaroring', source: 'hu-1986', name: 'Hungaroring', city: 'Budapest', country: 'Hungary', flag: '🇭🇺', round: 11 },
   { id: 'zandvoort', source: 'nl-1948', name: 'Zandvoort', city: 'Zandvoort', country: 'Netherlands', flag: '🇳🇱', round: 12 },
   { id: 'monza', source: 'it-1922', name: 'Monza', city: 'Monza', country: 'Italy', flag: '🇮🇹', round: 13 },
@@ -95,7 +95,7 @@ const circuits = ROSTER.map((e) => {
 writeFileSync(new URL('../public/data/catalog.json', import.meta.url), JSON.stringify({
   box: BOX,
   calendar: { season: 2026, source: 'https://www.formula1.com/en/racing/2026', read: '2026-11-08', rounds: 23 },
-  attribution: 'Circuit outlines: bacinger/f1-circuits (MIT); Spa, Nürburgring GP, Suzuka and Monaco from this site\'s own survey-based centerlines.',
+  attribution: 'Circuit outlines: bacinger/f1-circuits (MIT); Spa, Nürburgring GP, Suzuka, Monaco and Silverstone from this site\'s own survey-based centerlines.',
   circuits,
 }));
 console.log(`catalog: ${circuits.length} circuits (${circuits.filter((c) => c.playable).length} playable)`);

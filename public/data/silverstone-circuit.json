@@ -1,0 +1,122 @@
+{
+  "id": "silverstone",
+  "name": "Silverstone Circuit (Grand Prix)",
+  "short": "Silverstone",
+  "turns": [
+    {
+      "n": 1,
+      "name": "Abbey",
+      "osmName": "Abbey",
+      "in": 464,
+      "out": 514
+    },
+    {
+      "n": 3,
+      "name": "Village",
+      "osmName": "Village",
+      "in": 940,
+      "out": 1002
+    },
+    {
+      "n": 4,
+      "name": "The Loop",
+      "osmName": "The Loop",
+      "in": 1088,
+      "out": 1166
+    },
+    {
+      "n": 5,
+      "name": "Aintree",
+      "osmName": "Aintree",
+      "in": 1306,
+      "out": 1348
+    },
+    {
+      "n": 6,
+      "name": "Brooklands",
+      "osmName": "Brooklands",
+      "in": 1982,
+      "out": 2112
+    },
+    {
+      "n": 7,
+      "name": "Luffield",
+      "osmName": "Luffield",
+      "in": 2174,
+      "out": 2364
+    },
+    {
+      "n": 9,
+      "name": "Copse",
+      "osmName": "Copse",
+      "in": 3118,
+      "out": 3222
+    },
+    {
+      "n": 11,
+      "name": "Maggotts",
+      "osmName": "Maggotts",
+      "in": 3766,
+      "out": 3824
+    },
+    {
+      "n": 12,
+      "name": "Becketts",
+      "osmName": "Becketts",
+      "in": 3978,
+      "out": 4000
+    },
+    {
+      "n": 13,
+      "name": "Becketts",
+      "osmName": "Chapel Curve",
+      "in": 4042,
+      "out": 4160
+    },
+    {
+      "n": 15,
+      "name": "Stowe",
+      "osmName": "Stowe",
+      "in": 5076,
+      "out": 5234
+    },
+    {
+      "n": 16,
+      "name": "Vale",
+      "osmName": "Vale",
+      "in": 5574,
+      "out": 5620
+    },
+    {
+      "n": 17,
+      "name": "Club",
+      "osmName": "Club",
+      "in": 5640,
+      "out": 5700
+    },
+    {
+      "n": 18,
+      "name": "Club",
+      "osmName": "Club",
+      "in": 5832,
+      "out": 5868
+    }
+  ],
+  "controlLine": 58,
+  "startLine": 210,
+  "sectorLines": [
+    58,
+    1879,
+    4341
+  ],
+  "sectorsEstimated": false,
+  "calloutLead": 150,
+  "roadWidth": 12,
+  "trackLimit": 7.2,
+  "notes": [
+    "Corners found from centerline curvature (14); names from FIA 2026 British Grand Prix circuit map (numbers); Formula 1 corner names, matched in race order and numbered with the FIA turn numbers; osmName is the OSM way name where one exists.",
+    "Control (start/finish) line at station 58 m: OSM node 13036050131 (raceway=finish) on the Hamilton Straight, the control line on the FIA 2026 British GP circuit map (0.4 m from ours). Start line (grid front) at station 210 m: OSM node 13036050130 (raceway=start/finish), the start line on the FIA 2026 British GP circuit map (1.0 m from ours).",
+    "Sector lines at the official sector lengths (1823 m, 2464 m, 1604 m; FIA 2026 British Grand Prix circuit map (sector lengths)), scaled to this centerline's 5886 m.",
+    "Road width 12 m and track limit 7.2 m from the centerline (car centre) are assumptions, as at Spa; the real width varies."
+  ]
+}

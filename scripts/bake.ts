@@ -4,9 +4,10 @@
 //      bun scripts/bake.ts nurburgring-gp   Nürburgring GP circuit -> public/data/nurburgring-gp-lap.json
 //      bun scripts/bake.ts suzuka           Suzuka GP circuit -> public/data/suzuka-lap.json
 //      bun scripts/bake.ts monaco           Monaco GP circuit -> public/data/monaco-lap.json
+//      bun scripts/bake.ts silverstone      Silverstone GP circuit -> public/data/silverstone-lap.json
 // Height sources: Spa = SPW Wallonia MNT (below); Nürburgring = LVermGeo RLP DGM1 tiles
 // (scripts/lib/rlp.ts); Suzuka = GSI DEM5A tiles (scripts/lib/gsi.ts); Monaco = IGN RGE ALTI
-// (scripts/lib/ign.ts).
+// (scripts/lib/ign.ts); Silverstone = Environment Agency LIDAR Composite DTM (scripts/lib/uk.ts).
 // Raw downloads are cached under data/raw/.
 //
 // Centerline: OpenStreetMap highway=raceway ways (Overpass), chained in race direction.
@@ -20,6 +21,7 @@ import { mkdirSync, existsSync } from "node:fs";
 import { rlpRaster, RLP_LICENCE, RLP_ATTRIBUTION } from "./lib/rlp";
 import { gsiDem, GSI_LICENCE, GSI_ATTRIBUTION, GSI_DEM_URL } from "./lib/gsi";
 import { ignDem, IGN_LICENCE, IGN_ATTRIBUTION, IGN_WMS, IGN_DEM_LAYER } from "./lib/ign";
+import { ukRaster, UK_LICENCE, UK_ATTRIBUTION, UK_CATALOGUE, UK_YEAR } from "./lib/uk";
 
 const RAW = "data/raw";
 mkdirSync(RAW, { recursive: true });
@@ -144,6 +146,24 @@ const CONFIGS = {
     roadWidth: 10,
     bacinger: "mc-1929",
   },
+  // Silverstone Grand Prix circuit (OSM circuit relation 51160), closed loop from the Hamilton Straight
+  // way, where the clock starts and finishes by the Wing, so the lap goes through Abbey first (EM #519).
+  // The relation lists most of the loop twice and the International pit lane: the chain below takes
+  // each way once, and the pit lane is skipped.
+  silverstone: {
+    out: "public/data/silverstone-lap.json",
+    name: "Silverstone: Grand Prix circuit",
+    relation: 51160,
+    skipRoles: ["pit_lane"],
+    startWay: 55224167,
+    ways: [] as number[],
+    closed: true,
+    runUp: 0,
+    tileNote: "",
+    source: "uk",
+    roadWidth: 12,
+    bacinger: "gb-1948",
+  },
 };
 const CFG = CONFIGS[(process.argv[2] ?? "lap") as keyof typeof CONFIGS];
 if (!CFG) throw new Error(`unknown config ${process.argv[2]}; use one of ${Object.keys(CONFIGS)}`);
@@ -153,6 +173,7 @@ const ROAD_COLS = [-1, -0.5, 0, 0.5, 1].map((f) => (f * ROAD_W) / 2); // lateral
 const RLP = CFG.source === "rlp";
 const GSI = CFG.source === "gsi";
 const IGN = CFG.source === "ign";
+const UK = CFG.source === "uk";
 // Ways to add to a relation's members, and member ways to use only between two of their nodes (in
 // race order); both need the ways' node ids, so the query asks for them.
 const EXTRA: number[] = (CFG as { extraWays?: number[] }).extraWays ?? [];
@@ -170,10 +191,10 @@ proj4.defs(
 );
 proj4.defs("EPSG:25832", "+proj=utm +zone=32 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs");
 // EPSG:6674 (Japan Plane Rectangular CS VI) is defined in scripts/lib/gsi.ts, EPSG:2154 (Lambert-93)
-// in scripts/lib/ign.ts.
-const CRS = RLP ? "EPSG:25832" : GSI ? "EPSG:6674" : IGN ? "EPSG:2154" : "EPSG:3812";
+// in scripts/lib/ign.ts, EPSG:27700 (British National Grid) in scripts/lib/uk.ts.
+const CRS = RLP ? "EPSG:25832" : GSI ? "EPSG:6674" : IGN ? "EPSG:2154" : UK ? "EPSG:27700" : "EPSG:3812";
 // Geographic to the circuit's metric CRS (Belgian Lambert 2008 at Spa, UTM 32N at the Nürburgring,
-// Japan Plane Rectangular CS VI at Suzuka, Lambert-93 at Monaco).
+// Japan Plane Rectangular CS VI at Suzuka, Lambert-93 at Monaco, British National Grid at Silverstone).
 const toLambert = (lon: number, lat: number) => proj4("EPSG:4326", CRS, [lon, lat]) as [number, number];
 
 type P = [number, number]; // easting, northing
@@ -431,6 +452,7 @@ const shoulderPts: P[][] = plan.map((_, k) => {
 });
 let dtm: (p: P) => number = spwDtm;
 let rlpMetas: { name: string; acquired: string | null; heightDatum: string | null }[] = [];
+let ukTiles: string[] = [];
 if (RLP) {
   // RLP DGM1 tiles covering the road and shoulders (bilinear between 1 m cell centres).
   const all = [...plan, ...shoulderPts.flat()], xs = all.map((p) => p[0]), ys = all.map((p) => p[1]);
@@ -445,6 +467,11 @@ if (RLP) {
   const all = [...plan, ...shoulderPts.flat()], xs = all.map((p) => p[0]), ys = all.map((p) => p[1]);
   const r = await ignDem(Math.min(...xs) - 20, Math.min(...ys) - 20, Math.max(...xs) + 20, Math.max(...ys) + 20);
   dtm = (p) => r.sample(p[0], p[1]);
+} else if (UK) {
+  const all = [...plan, ...shoulderPts.flat()], xs = all.map((p) => p[0]), ys = all.map((p) => p[1]);
+  const r = await ukRaster("dtm", Math.min(...xs) - 20, Math.min(...ys) - 20, Math.max(...xs) + 20, Math.max(...ys) + 20);
+  dtm = (p) => r.sample(p[0], p[1]);
+  ukTiles = r.tiles;
 } else await fillCells([...plan.flatMap(cellKeys), ...shoulderPts.flat().flatMap(cellKeys)]);
 
 // Centerline heights: bilinear DTM, then a 5-sample (+-4 m) moving average along distance.
@@ -519,7 +546,7 @@ for (const [a, b] of tunnelRuns) for (let k = a; k <= b; k++) onBridge[nb(k, N)]
 // same way (a real road surface doesn't drop metres and climb back within a few tens of metres).
 const DIP_M = 1.0, DIP_SPAN = 15; // m below the chord; samples each side (30 m at 2 m spacing): bridge-length pits only
 const dipRuns: [number, number][] = [];
-if (RLP || GSI || IGN) {
+if (RLP || GSI || IGN || UK) {
   const inDip = plan.map(() => false);
   for (let k = 0; k < N; k++)
     for (let w = 3; w <= DIP_SPAN; w++) {
@@ -551,7 +578,7 @@ const h = movingAvg(hRaw, H_SMOOTH);
 // a vertical curve, as real bridge approaches have.
 const BLEND = 6; // samples (12 m)
 const blended: number[] = [];
-if (RLP || GSI || IGN) {
+if (RLP || GSI || IGN || UK) {
   const wide = movingAvg(hRaw, BLEND);
   for (const [a, b] of [...bridgeRuns, ...tunnelRuns, ...dipRuns]) for (const end of [a, b + 1])
     for (let k = end - BLEND; k <= end + BLEND; k++) { const i = nb(k, N); if (!blended.includes(i)) (h[i] = wide[i]), blended.push(i); }
@@ -650,7 +677,15 @@ function narrowedRanges(): string {
 const out = {
   meta: {
     name: CFG.name,
-    elevationSource: IGN ? {
+    elevationSource: UK ? {
+      title: `Environment Agency LIDAR Composite DTM ${UK_YEAR} (1 m digital terrain model, ground surface)`,
+      url: UK_CATALOGUE,
+      service: `Defra Survey Data Download, 5 km GeoTIFF tiles (EPSG:27700): ${ukTiles.join(", ")}`,
+      acquisitionDates: `composite of surveys up to ${UK_YEAR}; not given per cell`,
+      resolutionM: 1,
+      license: UK_LICENCE,
+      attribution: UK_ATTRIBUTION,
+    } : IGN ? {
       title: "IGN RGE ALTI (1 m digital terrain model, ground surface)",
       url: "https://geoservices.ign.fr/rgealti",
       service: `${IGN_WMS} layer ${IGN_DEM_LAYER} (image/x-bil;bits=32, EPSG:2154, 500 m tiles at 1 m)`,
@@ -691,7 +726,7 @@ const out = {
       retrieved: `OSM data as of ${osmStamp}`,
     },
     sourceCrs: CRS,
-    heightDatum: IGN ? "NGF-IGN69 (IGN RGE ALTI heights)" : GSI ? "Tokyo Bay mean sea level (T.P., JGD2011 vertical)" : RLP ? [...new Set(rlpMetas.map((m) => m.heightDatum))].join(", ") + " (DHHN2016 normal heights)" : "Ostend height (DNG/TAW), EPSG:5710",
+    heightDatum: UK ? "Ordnance Datum Newlyn (EA LIDAR heights)" : IGN ? "NGF-IGN69 (IGN RGE ALTI heights)" : GSI ? "Tokyo Bay mean sea level (T.P., JGD2011 vertical)" : RLP ? [...new Set(rlpMetas.map((m) => m.heightDatum))].join(", ") + " (DHHN2016 normal heights)" : "Ostend height (DNG/TAW), EPSG:5710",
     localOrigin: { crs: CRS, easting: r2(origin.e), northing: r2(origin.n), height: r2(origin.h) },
     axes: "X east, Y up, Z south (Z = -(northing - origin.northing)); metres",
     roadWidthM: ROAD_W,
@@ -728,7 +763,9 @@ const out = {
       IGN
         ? `Road width ${ROAD_W} m is an assumption (Monaco's streets are narrower than a permanent circuit); the real width varies along the circuit.`
         : `Road width ${ROAD_W} m is an assumption (FIA minimum for new permanent circuits); the real width varies along the circuit.`,
-      IGN
+      UK
+        ? "DTM read from the Environment Agency's 5 km GeoTIFF tile (bilinear between 1 m cell centres); OSM positions reach British National Grid through the 7-parameter Helmert shift (about 2 m)."
+        : IGN
         ? "DTM read from IGN's raster WMS as raw 1 m cells in Lambert-93 (bilinear between cell centres)."
         : GSI
         ? "DTM read from GSI's DEM5A zoom-15 text tiles (Web Mercator, ~4 m pixels at Suzuka; bilinear between pixel centres)."

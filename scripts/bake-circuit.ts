@@ -8,6 +8,7 @@
 // the first point of the independent bacinger/f1-circuits centerline, which starts on the line;
 // sectors split the lap into approximate thirds (official sector points not sourced).
 import proj4 from "proj4";
+import "./lib/uk"; // defines EPSG:27700 (British National Grid, Silverstone) for proj4, the same as the road bake
 
 const ID = process.argv[2] ?? "nurburgring-gp";
 // `guide`: published track-guide turn numbers and names, one per detected corner in race order (a
@@ -17,7 +18,7 @@ type Guide = { source: string; turns: [string, string][]; numbering?: string };
 // Barriers along the road edges (src/barriers.ts): offset of the inner face outside the road edge, height
 // above it, and stretches where one side stands further out (full offset from+taper to to-taper).
 type Barriers = { offset: number; height: number; widen?: { side: "left" | "right"; from: number; to: number; offset: number; taper: number }[] };
-const CFG: Record<string, { name: string; short: string; bacinger: string; osm: string; roadWidth: number; trackLimit: number; guide?: Guide; simTrackingMargin?: number; startFinish?: { lonLat: [number, number]; source: string }; barriers?: Barriers; pavedShoulders?: boolean }> = {
+const CFG: Record<string, { name: string; short: string; bacinger: string; osm: string; roadWidth: number; trackLimit: number; guide?: Guide; simTrackingMargin?: number; startFinish?: { lonLat: [number, number]; source: string }; startAt?: { lonLat: [number, number]; source: string }; sectors?: { lengths: [number, number, number]; source: string }; barriers?: Barriers; pavedShoulders?: boolean }> = {
   "nurburgring-gp": {
     name: "Nürburgring Grand Prix circuit",
     short: "Nürburgring GP",
@@ -105,6 +106,35 @@ const CFG: Record<string, { name: string; short: string; bacinger: string; osm: 
         ["18", "La Rascasse"], ["19", "Anthony Noghès"], ["20", "Anthony Noghès"],
       ],
     },
+  },  silverstone: {
+    name: "Silverstone Circuit (Grand Prix)",
+    short: "Silverstone",
+    bacinger: "gb-1948",
+    osm: "osm-silverstone-rel.json",
+    roadWidth: 12,
+    trackLimit: 7.2, // half the 12 m road plus 1.2 m, as at the other circuits
+    // The bacinger trace starts on the old National Pit Straight: the control line is on the Hamilton
+    // Straight just after Club, as on the FIA circuit map (EM #519).
+    startFinish: { lonLat: [-1.0234867, 52.0682609], source: "OSM node 13036050131 (raceway=finish) on the Hamilton Straight, the control line on the FIA 2026 British GP circuit map" },
+    // The start line is further along the Hamilton Straight than the control line, as on the FIA map.
+    startAt: { lonLat: [-1.0221521, 52.0693366], source: "OSM node 13036050130 (raceway=start/finish), the start line on the FIA 2026 British GP circuit map" },
+    // FIA 2026 British GP circuit map, circuit data: sector 1 1.823 km, sector 2 2.464 km, sector 3
+    // 1.604 km (5.891 km). Its cross-references agree: the first split falls 110 m before T6 (Brooklands)
+    // and the second 50 m after T14 (Chapel's exit) on this centerline, within a few metres.
+    sectors: { lengths: [1823, 2464, 1604], source: "FIA 2026 British Grand Prix circuit map (sector lengths)" },
+    // FIA turn numbers in race order, with the names Formula 1 gives them (Wikipedia, Silverstone
+    // Circuit, after formula1.com "What's in a name?"); each detected corner's direction matches the
+    // named one. Farm (T2), Woodcote (T8), Maggotts' first left (T10) and Chapel (T14) are fast kinks
+    // below the corner threshold, so they aren't detected.
+    guide: {
+      source: "FIA 2026 British Grand Prix circuit map (numbers); Formula 1 corner names",
+      numbering: "numbered with the FIA turn numbers",
+      turns: [
+        ["1", "Abbey"], ["3", "Village"], ["4", "The Loop"], ["5", "Aintree"], ["6", "Brooklands"], ["7", "Luffield"],
+        ["9", "Copse"], ["11", "Maggotts"], ["12", "Becketts"], ["13", "Becketts"], ["15", "Stowe"], ["16", "Vale"],
+        ["17", "Club"], ["18", "Club"],
+      ],
+    },
   },
 };
 const cfg = CFG[ID];
@@ -139,6 +169,13 @@ const CONTROL = Math.round(dist[sf.k]);
 // The grid forms up just after the control line, as at Spa (so a standing start begins lap 1 there);
 // the real GP grid position relative to the line is not sourced.
 const START_AHEAD = 100;
+// Where the circuit's own start line is known (Silverstone), the grid forms up there instead.
+const startK = cfg.startAt ? nearest(...(local(cfg.startAt.lonLat[0], cfg.startAt.lonLat[1]) as [number, number])) : null;
+const START = startK ? Math.round(dist[startK.k]) : Math.round(wrapSt(CONTROL + START_AHEAD));
+// Official sector lengths, scaled to this centerline's length, or thirds.
+const SECTORS = cfg.sectors
+  ? [CONTROL, Math.round(wrapSt(CONTROL + (cfg.sectors.lengths[0] * L) / cfg.sectors.lengths.reduce((a, b) => a + b))), Math.round(wrapSt(CONTROL + ((cfg.sectors.lengths[0] + cfg.sectors.lengths[1]) * L) / cfg.sectors.lengths.reduce((a, b) => a + b)))]
+  : [CONTROL, Math.round(wrapSt(CONTROL + L / 3)), Math.round(wrapSt(CONTROL + (2 * L) / 3))];
 
 // Corners from curvature.
 const head = (i: number) => {
@@ -186,9 +223,9 @@ const out = {
   short: cfg.short,
   turns,
   controlLine: CONTROL,
-  startLine: Math.round(wrapSt(CONTROL + START_AHEAD)),
-  sectorLines: [CONTROL, Math.round(wrapSt(CONTROL + L / 3)), Math.round(wrapSt(CONTROL + (2 * L) / 3))],
-  sectorsEstimated: true, // thirds, not official sector points: maps and catalog say so (S10.2)
+  startLine: START,
+  sectorLines: SECTORS,
+  sectorsEstimated: !cfg.sectors, // thirds, not official sector points: maps and catalog say so (S10.2)
   calloutLead: 150,
   roadWidth: cfg.roadWidth,
   trackLimit: cfg.trackLimit,
@@ -201,8 +238,10 @@ const out = {
         ? `Corners found from centerline curvature (${turns.length}); names from ${cfg.guide.source}, matched in race order and ${cfg.guide.numbering}; osmName is the OSM way name where one exists.`
         : `Corners found from centerline curvature (${turns.length}); numbers and names from ${cfg.guide.source} (not an FIA document), matched in race order; osmName is the OSM way name where one exists.`
       : `Corners found from centerline curvature (${turns.length}), numbered in race order from the control line and named after the OSM way they sit on where it has a name; not the official FIA turn numbering.`,
-    `Control (start/finish) line at station ${CONTROL} m: ${cfg.startFinish ? cfg.startFinish.source : `first point of the bacinger/f1-circuits ${cfg.bacinger} centerline`} (${sf.d.toFixed(1)} m from ours). Start line (grid front) assumed ${START_AHEAD} m after it, so the grid sits past the control line as at Spa.`,
-    "Sector lines split the lap into approximate thirds (official sector points not sourced).",
+    `Control (start/finish) line at station ${CONTROL} m: ${cfg.startFinish ? cfg.startFinish.source : `first point of the bacinger/f1-circuits ${cfg.bacinger} centerline`} (${sf.d.toFixed(1)} m from ours). ${startK ? `Start line (grid front) at station ${START} m: ${cfg.startAt!.source} (${startK.d.toFixed(1)} m from ours).` : `Start line (grid front) assumed ${START_AHEAD} m after it, so the grid sits past the control line as at Spa.`}`,
+    cfg.sectors
+      ? `Sector lines at the official sector lengths (${cfg.sectors.lengths.map((m) => `${m} m`).join(", ")}; ${cfg.sectors.source}), scaled to this centerline's ${Math.round(L)} m.`
+      : "Sector lines split the lap into approximate thirds (official sector points not sourced).",
     ...(cfg.barriers ? [`Barriers: both sides of the whole lap, inner face ${cfg.barriers.offset} m outside the road edge and ${cfg.barriers.height} m high (an assumption, not surveyed barrier lines)${cfg.barriers.widen?.length ? `; set further out where the autopilot's line needs the room (${cfg.barriers.widen.map((w) => `${w.side} ${w.offset} m at ${w.from}-${w.to} m`).join(", ")})` : ""}.`] : []),
     `Road width ${cfg.roadWidth} m and track limit ${cfg.trackLimit} m from the centerline (car centre) are assumptions, as at Spa; the real width varies.`,
   ],

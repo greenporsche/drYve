@@ -20,6 +20,7 @@ import proj4 from "proj4";
 import { rlpRaster } from "./lib/rlp";
 import { gsiDem } from "./lib/gsi";
 import { ignDem, IGN_WMS, IGN_DEM_LAYER, IGN_DSM_LAYER } from "./lib/ign";
+import { ukRaster, UK_CATALOGUE, UK_LICENCE, UK_YEAR, UK_DSM_YEAR } from "./lib/uk";
 
 const RANGE = 220, ROAD_CLEAR = 14, STEP = 10; // m
 const MIN_TREE = 3, MAX_TREE = 45; // m
@@ -42,6 +43,8 @@ const CRS: string = terrain.meta.sourceCrs;
 const RLP = CRS === "EPSG:25832"; // Rhineland-Palatinate: DOM1 - DGM1 from 1 km tiles (scripts/lib/rlp.ts)
 const GSI = CRS === "EPSG:6674"; // Japan: GSI DEM5A ground only (scripts/lib/gsi.ts)
 const IGN = CRS === "EPSG:2154"; // Monaco: IGN RGE ALTI ground and its surface model (scripts/lib/ign.ts)
+const UK = CRS === "EPSG:27700"; // Silverstone: Environment Agency LIDAR Composite DTM and first-return DSM (scripts/lib/uk.ts)
+let ukTiles: string[] = [];
 const o = terrain.meta.localOrigin;
 const cl: number[] = lap.centerline.points;
 const N = cl.length / 3;
@@ -160,7 +163,9 @@ for (const el of osm.elements ?? []) {
   if (el.type !== "way" || !el.geometry || el.geometry.length < 4) continue;
   const ring = el.geometry.map((g: any) => toLocal(g.lon, g.lat)) as [number, number][];
   if (ring.every(([x, z]) => x < minX || x > maxX || z < minZ || z > maxZ)) continue;
-  if (ring.some(([x, z]) => distToLap(x, z) <= ROAD_CLEAR) || inside(ring, cl[0], cl[2]) || Array.from({ length: N }, (_, k) => k).some((k) => k % 4 === 0 && inside(ring, cl[k * 3], cl[k * 3 + 2]))) {
+  // Every 2 m centreline sample: a footbridge over the road can be narrower than 8 m (Silverstone's over
+  // the Hamilton Straight at the grid stood in the chase camera's view).
+  if (ring.some(([x, z]) => distToLap(x, z) <= ROAD_CLEAR) || Array.from({ length: N }, (_, k) => k).some((k) => inside(ring, cl[k * 3], cl[k * 3 + 2]))) {
     dropped++;
     droppedRings.push(ring);
     continue;
@@ -197,6 +202,12 @@ if (IGN) {
   const dtm = await ignDem(...box), dsm = await ignDem(...box, IGN_DSM_LAYER);
   ground = (x, z) => dtm.sample(x + o.easting, o.northing - z) - o.height;
   standing = (x, z) => dsm.sample(x + o.easting, o.northing - z) - dtm.sample(x + o.easting, o.northing - z);
+} else if (UK) {
+  const box = [o.easting + minX - 2, o.northing - maxZ - 2, o.easting + maxX + 2, o.northing - minZ + 2] as const;
+  const dtm = await ukRaster("dtm", ...box), dsm = await ukRaster("dsm", ...box);
+  ground = (x, z) => dtm.sample(x + o.easting, o.northing - z) - o.height;
+  standing = (x, z) => dsm.sample(x + o.easting, o.northing - z) - dtm.sample(x + o.easting, o.northing - z);
+  ukTiles = [...dtm.tiles, ...dsm.tiles];
 } else if (GSI) {
   const dem = await gsiDem(CRS, o.easting + minX - 20, o.northing - maxZ - 20, o.easting + maxX + 20, o.northing - minZ + 20);
   ground = (x, z) => dem.sample(x + o.easting, o.northing - z) - o.height;
@@ -234,7 +245,10 @@ await Bun.write(
   JSON.stringify({
     meta: {
       localOrigin: o,
-      sources: IGN ? {
+      sources: UK ? {
+        heights: `Environment Agency National LIDAR Programme first-return DSM ${UK_DSM_YEAR} minus LIDAR Composite DTM ${UK_YEAR}, 1 m (${UK_LICENCE}): ${UK_CATALOGUE} tiles ${ukTiles.join(", ")}`,
+        footprints: "© OpenStreetMap contributors (ODbL), building ways",
+      } : IGN ? {
         heights: `IGN surface model minus RGE ALTI, 1 m (Licence Ouverte 2.0): ${IGN_WMS} layers ${IGN_DSM_LAYER} and ${IGN_DEM_LAYER}`,
         footprints: "© OpenStreetMap contributors (ODbL), building ways",
       } : GSI ? {
