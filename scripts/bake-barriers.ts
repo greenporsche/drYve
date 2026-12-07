@@ -1,6 +1,6 @@
 // Real barrier lines near a circuit (F7, PO #443, EM #447): each confirmed OpenStreetMap barrier way
 // (guard rail, wall, ...) baked as its own polyline in the circuit's local frame, its endpoints and gaps
-// as mapped. Each way is listed by hand after checking it against the aerial photo (it protects the
+// as mapped. Each way is listed by hand after checking it against the aerial photo, or LIDAR where none is open (it protects the
 // Grand Prix route and stays clear of the racing surface and pit access): a distance filter alone picks
 // up walls of other lanes and walls inside the baked pavement (EM #451).
 //   bun scripts/bake-barriers.ts spa   -> public/data/spa-barriers.json
@@ -386,12 +386,17 @@ for (const w of ways) {
   console.log(`  road: follows ${road.from.toFixed(0)}-${road.to.toFixed(0)} m, ${road.switches} change(s) of leg`);
   lines.push({ osm: w.id, kind, height, ...(el.tags.area === "yes" ? { area: true } : {}), note: w.note, points });
 }
+// What each circuit's ways were checked against, where it isn't the aerial photo.
+const CHECKED_BY: Record<string, string> = {
+  silverstone:
+    "the Environment Agency's 1 m LIDAR (2019 first-return surface minus the 2022 composite ground model; Open Government Licence v3.0), as no open aerial photo covers the circuit",
+};
 const out = {
   meta: {
     source: "OpenStreetMap barrier ways (via Overpass API); © OpenStreetMap contributors, ODbL",
     osmBase: osm.osm3s.timestamp_osm_base,
     notes: [
-      "Each line is one OSM way, confirmed by hand against the aerial photo; endpoints and gaps as mapped.",
+      `Each line is one OSM way, confirmed by hand against ${CHECKED_BY[ID] ?? "the aerial photo"}; endpoints and gaps as mapped.`,
       "Points densified to at most 2 m: [x, y, z, road], local frame as the lap; y is the baked surface under the point (ribbon, else terrain), road the height of the road edge beside it (one stretch of the lap per line, smoothed).",
       "A line with area: true is a footprint (closed ring, area=yes in OSM): a solid block over it, not a strip along it.",
       `Every barrier's top is ${HEIGHT} m above the road beside it, kept 0.5-2 m above the ground under it (src/barriers.ts).`,
