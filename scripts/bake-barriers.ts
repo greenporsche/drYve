@@ -10,6 +10,7 @@
 // stands the wall on the ground with its top 1 m above that road (src/barriers.ts).
 import proj4 from "proj4";
 import { existsSync } from "node:fs";
+import "./lib/uk"; // defines EPSG:27700 (British National Grid, Silverstone) for proj4
 
 proj4.defs("EPSG:3812", "+proj=lcc +lat_0=50.797815 +lon_0=4.35921583333333 +lat_1=49.8333333333333 +lat_2=51.1666666666667 +x_0=649328 +y_0=665262 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs");
 proj4.defs("EPSG:25832", "+proj=utm +zone=32 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs");
@@ -190,6 +191,40 @@ const CFG: Record<string, Way[]> = {
     { id: 470173101, note: "footprint wall 326 m round, left, 16.2-53.3 m out" },
     { id: 468778567, note: "footprint wall 255 m round, left, 18.6-29.5 m out" },
     { id: 471532694, note: "footprint wall 286 m round, right, 8-11.9 m out" },
+  ],
+  // Silverstone (S8.2): OSM barrier=wall/guard_rail ways within 60 m of the lap, over 1 m clear of the
+  // baked road edge, with no other mapped road (service, raceway, pit lane, public) between them and the
+  // track for more than 30% of their length. No open aerial photo covers the circuit, so each was checked
+  // in the Environment Agency's 1 m LIDAR instead: the National LIDAR Programme 2019 first-return surface
+  // minus the composite ground model stands over 0.5 m within 2.5 m of at least half its points. Left out:
+  // the old pit wall on the National Pit Straight (507989196: 6.7 m from the centreline, within 1 m of
+  // the road edge, and behind the old pit lane), walls behind service roads or the pit lane
+  // (359660639, 507977623, 359427468 and others), and walls the LIDAR doesn't show standing (359364553,
+  // 359659822, 507977965, 359371376, 359400550, 605888501). 899233533 is the rail between the Wing's pit
+  // exit lane and the track to 440 m, ending well before the lane joins at 764 m; pit entry (5336 m) has
+  // no wall within 190 m (FIA 2026 pit lane diagram). The walls' road crossings are all tunnels or bridges.
+  silverstone: [
+    { id: 899965299, note: "guard_rail 155 m, 0-5798 m, 18.3-91.9 m out; LIDAR 59% standing" },
+    { id: 899233533, note: "guard_rail 473 m, 10-440 m, 8.8-44.9 m out; LIDAR 95% standing" },
+    { id: 359659823, note: "wall 83 m, 1268-1366 m, 28.8-46.3 m out; LIDAR 83% standing" },
+    { id: 359659825, note: "wall 25 m, 1378-1404 m, 32.6-32.9 m out; LIDAR 77% standing" },
+    { id: 359660984, note: "wall 183 m, 1504-1680 m, 15.8-39.3 m out; LIDAR 96% standing" },
+    { id: 507990931, note: "wall 144 m, 2246-2322 m, 33.4-59.8 m out; LIDAR 99% standing" },
+    { id: 360412426, note: "wall 38 m, 2252-2258 m, 54.7-84.2 m out; LIDAR 100% standing" },
+    { id: 507990930, note: "wall 122 m, 2322-2414 m, 18.5-39.2 m out; LIDAR 100% standing" },
+    { id: 507977966, note: "wall 282 m, 2416-2662 m, 17.8-51.1 m out; LIDAR 76% standing" },
+    { id: 507989207, note: "wall 51 m, 2574-2598 m, 14.5-22 m out; LIDAR 88% standing" },
+    { id: 507977967, note: "wall 74 m, 2658-2720 m, 49-55.8 m out; LIDAR 92% standing" },
+    { id: 507977624, note: "wall 107 m, 2842-2946 m, 37-51.3 m out; LIDAR 63% standing" },
+    { id: 507977622, note: "wall 337 m, 2946-3210 m, 19.2-74 m out; LIDAR 76% standing" },
+    { id: 507984622, note: "wall 118 m, 3800-3894 m, 42-81.5 m out; LIDAR 90% standing" },
+    { id: 507984621, note: "wall 146 m, 4032-4108 m, 44.5-70.4 m out; LIDAR 91% standing" },
+    { id: 359387127, note: "wall 253 m, 4388-4630 m, 11-32.6 m out; LIDAR 89% standing" },
+    { id: 359583725, note: "wall 22 m, 4562-4562 m, 14.5-34.5 m out; LIDAR 100% standing" },
+    { id: 359583728, note: "wall 21 m, 4586-4588 m, 15.5-33.4 m out; LIDAR 100% standing" },
+    { id: 359387126, note: "wall 388 m, 4630-5014 m, 13.9-27.6 m out; LIDAR 93% standing" },
+    { id: 359371377, note: "wall 51 m, 5024-5090 m, 29-32.6 m out; LIDAR 96% standing" },
+    { id: 359369869, note: "guard_rail 91 m, 5604-5756 m, 26.3-80.2 m out; LIDAR 78% standing" },
   ],
 };
 // Height of every barrier's top above the road beside it (m).
