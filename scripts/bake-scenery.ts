@@ -17,10 +17,12 @@
 // Visual only: nothing here is collided with.
 import { existsSync } from "node:fs";
 import proj4 from "proj4";
+import jpeg from "jpeg-js";
 import { rlpRaster } from "./lib/rlp";
 import { gsiDem } from "./lib/gsi";
 import { ignDem, IGN_WMS, IGN_DEM_LAYER, IGN_DSM_LAYER } from "./lib/ign";
 import { ukRaster, UK_CATALOGUE, UK_LICENCE, UK_YEAR, UK_DSM_YEAR } from "./lib/uk";
+import { chmRaster, CHM_REGISTRY, CHM_LICENCE, CHM_CITATION } from "./lib/chm";
 
 const RANGE = 220, ROAD_CLEAR = 14, STEP = 10; // m
 const MIN_TREE = 3, MAX_TREE = 45; // m
@@ -94,6 +96,10 @@ async function fill(c: Cache, keys: string[]) {
 let rlpMeta: { dgm: { name: string; acquired: string | null; heightDatum: string | null }[]; dom: { name: string; acquired: string | null; heightDatum: string | null }[] } | null = null;
 let ground = (x: number, z: number) => mnt.cells[keyOf(x, z)] - o.height;
 let standing = (x: number, z: number) => mns.cells[keyOf(x, z)] - mnt.cells[keyOf(x, z)];
+// Tree height at a grid point: the surface model's standing height, except at Suzuka (below).
+let treeHeight = (x: number, z: number) => standing(x, z);
+const CHM_TILE = "1330020320"; // the CHMv2 tile covering Suzuka (EM #772)
+let chmMeta: { url: string; window: number[] } | null = null;
 
 // ---------- distance to the lap centreline (bucketed) ----------
 const BK = 50;
@@ -211,7 +217,28 @@ if (IGN) {
 } else if (GSI) {
   const dem = await gsiDem(CRS, o.easting + minX - 20, o.northing - maxZ - 20, o.easting + maxX + 20, o.northing - minZ + 20);
   ground = (x, z) => dem.sample(x + o.easting, o.northing - z) - o.height;
-  standing = () => NaN; // no surface model: no trees, buildings by levels or 6 m
+  standing = () => NaN; // no surface model: buildings by levels or 6 m
+  // Trees from Meta/WRI CHMv2's estimated canopy height above ground (PO #764, EM #772); buildings keep
+  // their OSM heights.
+  const chm = await chmRaster(CHM_TILE, CRS, o.easting + minX - 20, o.northing - maxZ - 20, o.easting + maxX + 20, o.northing - minZ + 20);
+  // CHMv2's imagery is from 2016: where the circuit's newer GSI photo shows roof or pavement (over half
+  // of the 10 m cell grey or white), the canopy is gone, so no tree.
+  const photoMeta = JSON.parse(await Bun.file(`public/data/${CIRCUIT}-ortho.json`).text());
+  const photo = jpeg.decode(new Uint8Array(await Bun.file(`public/data/${CIRCUIT}-ortho.jpg`).arrayBuffer()), { useTArray: true });
+  const pb = photoMeta.bounds, r = 5 / photoMeta.metresPerPixel;
+  const greyShare = (x: number, z: number) => {
+    const cx = ((x - pb.minX) / (pb.maxX - pb.minX)) * photo.width, cy = ((z - pb.minZ) / (pb.maxZ - pb.minZ)) * photo.height;
+    let n = 0, grey = 0;
+    for (let py = Math.max(0, Math.floor(cy - r)); py < Math.min(photo.height, cy + r); py++)
+      for (let px = Math.max(0, Math.floor(cx - r)); px < Math.min(photo.width, cx + r); px++) {
+        const i = (py * photo.width + px) * 4, R = photo.data[i], G = photo.data[i + 1], B = photo.data[i + 2];
+        n++;
+        if (Math.max(R, G, B) - Math.min(R, G, B) < 25 && (R + G + B) / 3 > 110) grey++;
+      }
+    return n ? grey / n : 0;
+  };
+  treeHeight = (x, z) => (greyShare(x, z) > 0.5 ? NaN : chm.sample(x + o.easting, o.northing - z));
+  chmMeta = { url: chm.url, window: chm.window };
 } else if (RLP) {
   const box = [o.easting + minX - 2, o.northing - maxZ - 2, o.easting + maxX + 2, o.northing - minZ + 2] as const;
   const dgm = await rlpRaster("dgm1", ...box), dom = await rlpRaster("dom1", ...box);
@@ -233,7 +260,7 @@ const buildings = footprints.map((b) => {
 }).filter((b) => Number.isFinite(b.base));
 const trees: number[] = [];
 for (const [x, z] of grid) {
-  const h = standing(x, z), y = ground(x, z);
+  const h = treeHeight(x, z), y = ground(x, z);
   if (!Number.isFinite(h) || !Number.isFinite(y) || h < MIN_TREE || h > MAX_TREE) continue;
   if (footprints.some((b) => inside(b.ring, x, z)) || droppedRings.some((r) => inside(r, x, z))) continue;
   trees.push(x, r1(y), z, r1(h));
@@ -252,7 +279,8 @@ await Bun.write(
         heights: `IGN surface model minus RGE ALTI, 1 m (Licence Ouverte 2.0): ${IGN_WMS} layers ${IGN_DSM_LAYER} and ${IGN_DEM_LAYER}`,
         footprints: "© OpenStreetMap contributors (ODbL), building ways",
       } : GSI ? {
-        heights: "none: GSI publishes no open surface model; building heights from OSM building:levels (3 m each) or 6 m; ground from GSI DEM5A (国土地理院)",
+        heights: `tree heights estimated by Meta and WRI CHMv2 canopy height map (2026, ${CHM_LICENCE}); building heights from OSM building:levels (3 m each) or 6 m; ground from GSI DEM5A (国土地理院)`,
+        trees: { dataset: CHM_REGISTRY, citation: CHM_CITATION, licence: CHM_LICENCE, tile: chmMeta!.url, window3857px: chmMeta!.window },
         footprints: "© OpenStreetMap contributors (ODbL), building ways",
       } : rlpMeta ? {
         heights: "LVermGeo RLP DOM1 minus DGM1, 1 m (dl-de/by-2-0)",
@@ -267,7 +295,7 @@ await Bun.write(
         footprints: "© OpenStreetMap contributors (ODbL), building ways via Overpass",
       },
       notes: GSI ? [
-        "Trees: none (no open surface model in Japan's GSI data).",
+        `Trees: ${STEP} m grid points ${ROAD_CLEAR}-${RANGE} m from the lap centreline with ${MIN_TREE}-${MAX_TREE} m estimated canopy height (Meta/WRI CHMv2, from satellite imagery; GSI has no open surface model), outside building footprints and dropped road-side footprints, and not where the GSI photo shows roof or pavement over half the cell (the canopy map's imagery is from 2016).`,
         `Buildings: OSM footprints; height = 3 m per building:levels, else 6 m; base = lowest DEM5A ground under the corners. Footprints within ${ROAD_CLEAR} m of the centreline (bridges, roofs over the road) are dropped.`,
         "Visual only; nothing here is collided with.",
       ] : [
