@@ -9,6 +9,7 @@ import proj4 from "proj4";
 import jpeg from "jpeg-js";
 import { gsiTiles, tileXY, GSI_PHOTO_URL, GSI_LICENCE } from "./lib/gsi";
 import { ignGetMap, IGN_WMS, IGN_PHOTO_LAYER, IGN_LICENCE } from "./lib/ign";
+import { ukSatellite, S2_SCENE, S2_DATE, S2_TCI, S2_CATALOGUE, S2_LICENCE, S2_ATTRIBUTION } from "./lib/uk";
 
 const CAMPAIGN = "ORTHO_2023_ETE"; // SPW orthophotos, summer 2023 (full foliage, close to race season)
 const SERVICE = `https://geoservices.wallonie.be/arcgis/rest/services/IMAGERIE/${CAMPAIGN}/MapServer`;
@@ -34,6 +35,9 @@ const GSI = terrain.meta.sourceCrs === "EPSG:6674";
 // Monaco: IGN's BD ORTHO through the Géoplateforme WMS, directly in Lambert-93 (EPSG:2154), fetched in
 // 1024 px pieces (one request per piece, cached) and joined into the one image.
 const IGN = terrain.meta.sourceCrs === "EPSG:2154";
+// Silverstone: Copernicus Sentinel-2 true colour (no open UK aerial survey covers it), resampled from
+// UTM 30N onto the EPSG:27700 grid at its own 10 m (EM #757), bilinear.
+const UK = terrain.meta.sourceCrs === "EPSG:27700";
 const o = terrain.meta.localOrigin;
 const p: number[] = terrain.positions;
 let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
@@ -42,7 +46,7 @@ for (let i = 0; i < p.length; i += 3) {
   minZ = Math.min(minZ, p[i + 2]); maxZ = Math.max(maxZ, p[i + 2]);
 }
 // Square pixels: the longer side gets MAX_SIDE.
-const pixel = Math.max(maxX - minX, maxZ - minZ) / MAX_SIDE;
+const pixel = UK ? 10 : Math.max(maxX - minX, maxZ - minZ) / MAX_SIDE;
 const width = Math.round((maxX - minX) / pixel), height = Math.round((maxZ - minZ) / pixel);
 // Local Z points south: northing = origin.northing - z. The image's top row is the north edge (min Z).
 const bbox = [o.easting + minX, o.northing - maxZ, o.easting + maxX, o.northing - minZ];
@@ -53,7 +57,17 @@ console.log(`exporting ${width}x${height} px at ${pixel.toFixed(3)} m/px`);
 mkdirSync("public/data", { recursive: true });
 const GSI_Z = 18;
 let gsiRange = "";
-if (IGN) {
+let ukSat: Awaited<ReturnType<typeof ukSatellite>> | null = null;
+if (UK) {
+  ukSat = await ukSatellite(bbox[0], bbox[1], bbox[2], bbox[3]);
+  const rgba = new Uint8Array(width * height * 4);
+  for (let r = 0; r < height; r++) for (let c = 0; c < width; c++) {
+    const e = bbox[0] + (c + 0.5) * pixel, n = bbox[3] - (r + 0.5) * pixel;
+    for (let ch = 0; ch < 3; ch++) rgba[(r * width + c) * 4 + ch] = Math.round(ukSat.sample(e, n, ch));
+    rgba[(r * width + c) * 4 + 3] = 255;
+  }
+  await Bun.write(OUT_IMG, jpeg.encode({ data: rgba, width, height }, 92).data);
+} else if (IGN) {
   const P = 1024, rgba = new Uint8Array(width * height * 4);
   let pieces = 0;
   for (let r0 = 0; r0 < height; r0 += P) for (let c0 = 0; c0 < width; c0 += P) {
@@ -126,7 +140,20 @@ if (RLP) {
       rlpTiles.push({ name, created, edition: xml.match(/<gmd:editionDate>\s*<gco:Date>([^<]+)/)?.[1] ?? null });
     }
 }
-const source = IGN
+const source = UK
+  ? {
+      name: `Copernicus Sentinel-2 L2A true colour (TCI), scene ${S2_SCENE}`,
+      service: S2_TCI,
+      catalogue: S2_CATALOGUE,
+      campaignAcquisition: S2_DATE,
+      nativeResolutionM: 10,
+      licence: S2_LICENCE,
+      attribution: S2_ATTRIBUTION,
+      cloudCheck: { sclCells: ukSat!.sclCells, cloudOrShadowCells: ukSat!.cloudShadowCells, sclClasses: ukSat!.sclClasses },
+      crs: "EPSG:27700",
+      bbox27700: bbox.map((v) => +v.toFixed(2)),
+    }
+  : IGN
   ? {
       name: "IGN BD ORTHO (Géoplateforme WMS layer ORTHOIMAGERY.ORTHOPHOTOS)",
       service: IGN_WMS,

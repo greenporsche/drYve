@@ -1,0 +1,44 @@
+{
+  "image": "/data/silverstone-ortho.jpg",
+  "width": 164,
+  "height": 233,
+  "metresPerPixel": 10,
+  "source": {
+    "name": "Copernicus Sentinel-2 L2A true colour (TCI), scene S2B_30UXC_20240719_0_L2A",
+    "service": "https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/30/U/XC/2024/7/S2B_30UXC_20240719_0_L2A/TCI.tif",
+    "catalogue": "https://earth-search.aws.element84.com/v1/collections/sentinel-2-l2a/items/S2B_30UXC_20240719_0_L2A",
+    "campaignAcquisition": "2024-07-19",
+    "nativeResolutionM": 10,
+    "licence": "Copernicus Sentinel data legal notice (free, full and open)",
+    "attribution": "Aerial photo: contains modified Copernicus Sentinel data 2024 (Sentinel-2 L2A, 2024-07-19)",
+    "cloudCheck": {
+      "sclCells": 10030,
+      "cloudOrShadowCells": 0,
+      "sclClasses": {
+        "4": 5380,
+        "5": 4641,
+        "7": 9
+      }
+    },
+    "crs": "EPSG:27700",
+    "bbox27700": [
+      466669.31,
+      240721.71,
+      468309.31,
+      243051.71
+    ]
+  },
+  "localOrigin": {
+    "crs": "EPSG:27700",
+    "easting": 466999.31,
+    "northing": 241501.71,
+    "height": 144.98
+  },
+  "bounds": {
+    "minX": -330,
+    "maxX": 1310,
+    "minZ": -1550,
+    "maxZ": 780
+  },
+  "uv": "u = (x - minX) / (maxX - minX); v = 1 - (z - minZ) / (maxZ - minZ)"
+}
