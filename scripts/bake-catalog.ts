@@ -18,7 +18,7 @@ const ROSTER: Entry[] = [
   { id: 'albert-park', source: 'au-1953', name: 'Albert Park', city: 'Melbourne', country: 'Australia', flag: '🇦🇺', round: 1 },
   { id: 'shanghai', source: 'cn-2004', name: 'Shanghai International Circuit', city: 'Shanghai', country: 'China', flag: '🇨🇳', round: 2 },
   { id: 'suzuka', source: 'jp-1962', name: 'Suzuka', city: 'Suzuka', country: 'Japan', flag: '🇯🇵', round: 3, playable: 'suzuka' },
-  { id: 'miami', source: 'us-2022', name: 'Miami International Autodrome', city: 'Miami', country: 'United States', flag: '🇺🇸', round: 4 },
+  { id: 'miami', source: 'us-2022', name: 'Miami International Autodrome', city: 'Miami', country: 'United States', flag: '🇺🇸', round: 4, playable: 'miami' },
   { id: 'montreal', source: 'ca-1978', name: 'Circuit Gilles-Villeneuve', city: 'Montréal', country: 'Canada', flag: '🇨🇦', round: 5 },
   { id: 'monaco', source: 'mc-1929', name: 'Circuit de Monaco', city: 'Monaco', country: 'Monaco', flag: '🇲🇨', round: 6, playable: 'monaco' },
   { id: 'barcelona', source: 'es-1991', name: 'Circuit de Barcelona-Catalunya', city: 'Barcelona', country: 'Spain', flag: '🇪🇸', round: 7 },

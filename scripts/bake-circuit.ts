@@ -23,7 +23,7 @@ type Stations = { source: string; turns: [number, number, number][] }; // [offic
 // Barriers along the road edges (src/barriers.ts): offset of the inner face outside the road edge, height
 // above it, and stretches where one side stands further out (full offset from+taper to to-taper).
 type Barriers = { offset: number; height: number; widen?: { side: "left" | "right"; from: number; to: number; offset: number; taper: number }[]; gaps?: { side: "left" | "right"; from: number; to: number; note: string }[] };
-const CFG: Record<string, { name: string; short: string; bacinger: string; osm: string; roadWidth: number; trackLimit: number; guide?: Guide; simTrackingMargin?: number; startFinish?: { lonLat: [number, number]; source: string }; startAt?: { lonLat: [number, number]; source: string }; sectionNames?: boolean; skipNames?: string[]; stations?: Stations; sectors?: { lengths: [number, number, number]; source: string }; barriers?: Barriers; pavedShoulders?: boolean }> = {
+const CFG: Record<string, { name: string; short: string; bacinger: string; osm: string; roadWidth: number; trackLimit: number; guide?: Guide; simTrackingMargin?: number; startFinish?: { lonLat: [number, number]; source: string }; startAt?: { lonLat: [number, number]; source: string }; startAhead?: { m: number; source: string }; sectionNames?: boolean; skipNames?: string[]; stations?: Stations; sectors?: { lengths: [number, number, number]; source: string; after?: [[number, number], [number, number]]; afterSource?: string }; barriers?: Barriers; pavedShoulders?: boolean }> = {
   "nurburgring-gp": {
     name: "Nürburgring Grand Prix circuit",
     short: "Nürburgring GP",
@@ -210,12 +210,54 @@ const CFG: Record<string, { name: string; short: string; bacinger: string; osm: 
     },
     startAt: { lonLat: [103.8642117, 1.2916929], source: "OSM node 4281759834 \"Start Line\" on the pit straight (relation 421263's start member)" },
   },
+  // Miami International Autodrome (PO #917, EM #919-#923).
+  miami: {
+    name: "Miami International Autodrome",
+    short: "Miami",
+    bacinger: "us-2022",
+    osm: "osm-miami-ways.json",
+    roadWidth: 12,
+    trackLimit: 7.2, // half the 12 m road plus 1.2 m, as at the other circuits
+    startFinish: { lonLat: [-80.2386843, 25.9598124], source: "the control stripe on the USDA NAIP photo (17 Nov 2025) at E576218 N2871455, NAD83 / UTM 17N (EM #922)" },
+    // The start-finish straight's raceway way is named after the whole circuit; the pit lane is untagged
+    // as raceway=pitlane. Neither names a corner.
+    skipNames: ["Miami International Autodrome", "Pit Lane"],
+    // Simulation's planner uses 80% of the car's lateral grip, as at the Nürburgring GP: at the default
+    // the level-5 driver runs wide at the T8 apex on the 12 m road; 0.85 and below finish a clean lap.
+    simTrackingMargin: 0.8,
+    startAhead: { m: 158, source: "FIA 2026 Miami GP competition visa, p. 4 (start line 158 m after the control line)" },
+    // FIA 2026 Miami circuit map (Doc 2, 30 Apr 2026): sectors 1.866 / 1.730 / 1.816 km (5.412 km), and
+    // the intermediates 110 m after T8 and 70 m after T16. The two disagree on this centerline (the
+    // lengths put the sector 2 line on the T16 apex, EM #923), so the lines are placed at the mapped
+    // intermediates, measured from each corner's apex (its point of greatest curvature).
+    sectors: {
+      lengths: [1866, 1730, 1816],
+      source: "FIA 2026 Miami circuit map (Doc 2)",
+      after: [[8, 110], [16, 70]],
+      afterSource: "FIA 2026 Miami circuit map (Doc 2): intermediate 1, 110 m after T8; intermediate 2, 70 m after T16",
+    },
+    // Entry and exit where curvature (heading change over +-16 m) passes about 3 mrad/m, matched to the
+    // map's numbering in race order and by its scale (T8 to T11 is about 900 px for 1,436 m here, so T9
+    // falls about 540 m after T8 and T10 about 820 m; DRS-A1 at 310 m after T8 checks the scale): T7 and
+    // T8 are the two halves of one hairpin, T9, T10 and T19 are gentle bends under the detection
+    // threshold, and the kinks at 996-1,056 m and 1,152-1,212 m between T8 and T9 have no number.
+    stations: {
+      source: "FIA 2026 Miami circuit map (Doc 2, corner numbers)",
+      turns: [
+        [1, 5056, 5112], [2, 5164, 5212], [3, 5226, 5316], [4, 392, 482], [5, 526, 624], [6, 670, 752],
+        [7, 804, 864], [8, 870, 972], [9, 1440, 1506], [10, 1752, 1878], [11, 2384, 2436], [12, 2472, 2594],
+        [13, 2636, 2688], [14, 2722, 2752], [15, 2754, 2784], [16, 2840, 2884], [17, 4158, 4222], [18, 4300, 4376],
+        [19, 4446, 4614],
+      ],
+    },
+  },
 };
 const cfg = CFG[ID];
 if (!cfg) throw new Error(`unknown circuit ${ID}`);
 proj4.defs("EPSG:25832", "+proj=utm +zone=32 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs");
 proj4.defs("EPSG:2154", "+proj=lcc +lat_0=46.5 +lon_0=3 +lat_1=49 +lat_2=44 +x_0=700000 +y_0=6600000 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs");
 proj4.defs("EPSG:3414", "+proj=tmerc +lat_0=1.36666666666667 +lon_0=103.833333333333 +k=1 +x_0=28001.642 +y_0=38744.572 +ellps=WGS84 +units=m +no_defs");
+proj4.defs("EPSG:26917", "+proj=utm +zone=17 +datum=NAD83 +units=m +no_defs");
 proj4.defs("EPSG:6674", "+proj=tmerc +lat_0=36 +lon_0=136 +k=0.9999 +x_0=0 +y_0=0 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs");
 
 const lap = JSON.parse(await Bun.file(`public/data/${ID}-lap.json`).text());
@@ -246,7 +288,7 @@ const CONTROL = Math.round(dist[sf.k]);
 const START_AHEAD = 100;
 // Where the circuit's own start line is known (Silverstone), the grid forms up there instead.
 const startK = cfg.startAt ? nearest(...(local(cfg.startAt.lonLat[0], cfg.startAt.lonLat[1]) as [number, number])) : null;
-const START = startK ? Math.round(dist[startK.k]) : Math.round(wrapSt(CONTROL + START_AHEAD));
+const START = startK ? Math.round(dist[startK.k]) : Math.round(wrapSt(CONTROL + (cfg.startAhead?.m ?? START_AHEAD)));
 // Official sector lengths, scaled to this centerline's length, or thirds.
 const SECTORS = cfg.sectors
   ? [CONTROL, Math.round(wrapSt(CONTROL + (cfg.sectors.lengths[0] * L) / cfg.sectors.lengths.reduce((a, b) => a + b))), Math.round(wrapSt(CONTROL + ((cfg.sectors.lengths[0] + cfg.sectors.lengths[1]) * L) / cfg.sectors.lengths.reduce((a, b) => a + b)))]
@@ -307,6 +349,17 @@ const turns = cfg.stations
       return { n: g ? Number(g[0]) : i + 1, name: g ? g[1] : nameAt(c.mid), osmName: nameAt(c.mid) || undefined, in: Math.round(c.in), out: Math.round(c.out) };
     });
 
+// Sector lines at mapped intermediates (Miami): a set distance after a corner's apex, its point of
+// greatest curvature between entry and exit.
+const apexOf = (n: number) => {
+  const t = turns.find((u) => u.n === n);
+  if (!t) throw new Error(`sector line after T${n}: no such corner`);
+  let best = -1, at = t.in;
+  for (let i = 0; i < N; i++) if (wrapSt(dist[i] - t.in) <= wrapSt(t.out - t.in) && Math.abs(curv[i]) > best) (best = Math.abs(curv[i])), (at = dist[i]);
+  return at;
+};
+if (cfg.sectors?.after) cfg.sectors.after.forEach(([n, m], j) => (SECTORS[j + 1] = Math.round(wrapSt(apexOf(n) + m))));
+
 const out = {
   id: ID,
   name: cfg.name,
@@ -330,8 +383,10 @@ const out = {
         ? `Corners found from centerline curvature (${turns.length}); names from ${cfg.guide.source}, matched in race order and ${cfg.guide.numbering}; osmName is the OSM way name where one exists.`
         : `Corners found from centerline curvature (${turns.length}); numbers and names from ${cfg.guide.source} (not an FIA document), matched in race order; osmName is the OSM way name where one exists.`
       : `Corners found from centerline curvature (${turns.length}), numbered in race order from the control line and named after the OSM way they sit on where it has a name; not the official FIA turn numbering.`,
-    `Control (start/finish) line at station ${CONTROL} m: ${cfg.startFinish ? cfg.startFinish.source : `first point of the bacinger/f1-circuits ${cfg.bacinger} centerline`} (${sf.d.toFixed(1)} m from ours). ${startK ? `Start line (grid front) at station ${START} m: ${cfg.startAt!.source} (${startK.d.toFixed(1)} m from ours).` : `Start line (grid front) assumed ${START_AHEAD} m after it, so the grid sits past the control line as at Spa.`}`,
-    cfg.sectors
+    `Control (start/finish) line at station ${CONTROL} m: ${cfg.startFinish ? cfg.startFinish.source : `first point of the bacinger/f1-circuits ${cfg.bacinger} centerline`} (${sf.d.toFixed(1)} m from ours). ${startK ? `Start line (grid front) at station ${START} m: ${cfg.startAt!.source} (${startK.d.toFixed(1)} m from ours).` : cfg.startAhead ? `Start line (grid front) at station ${START} m, ${cfg.startAhead.m} m after it: ${cfg.startAhead.source}.` : `Start line (grid front) assumed ${START_AHEAD} m after it, so the grid sits past the control line as at Spa.`}`,
+    cfg.sectors?.after
+      ? `Sector lines at the mapped intermediates (${cfg.sectors.afterSource}), measured from each corner's apex (its point of greatest curvature): stations ${SECTORS[1]} and ${SECTORS[2]} m, so sectors of ${wrapSt(SECTORS[1] - SECTORS[0])}, ${wrapSt(SECTORS[2] - SECTORS[1])} and ${wrapSt(SECTORS[0] - SECTORS[2])} m on this ${Math.round(L)} m centerline. The same map's sector lengths (${cfg.sectors.lengths.map((m) => `${m} m`).join(", ")}) would put the sector 2 line ${Math.round(wrapSt(SECTORS[2] - wrapSt(CONTROL + ((cfg.sectors.lengths[0] + cfg.sectors.lengths[1]) * L) / cfg.sectors.lengths.reduce((a, b) => a + b))))} m earlier, near the T16 apex (EM #923).`
+      : cfg.sectors
       ? `Sector lines at the official sector lengths (${cfg.sectors.lengths.map((m) => `${m} m`).join(", ")}; ${cfg.sectors.source}), scaled to this centerline's ${Math.round(L)} m.`
       : "Sector lines split the lap into approximate thirds (official sector points not sourced).",
     ...(cfg.barriers ? [`Barriers: both sides of the whole lap, inner face ${cfg.barriers.offset} m outside the road edge and ${cfg.barriers.height} m high (an assumption, not surveyed barrier lines)${cfg.barriers.widen?.length ? `; set further out where the autopilot's line needs the room (${cfg.barriers.widen.map((w) => `${w.side} ${w.offset} m at ${w.from}-${w.to} m`).join(", ")})` : ""}${cfg.barriers.gaps?.length ? `; open at ${cfg.barriers.gaps.map((g) => `${g.note} (${g.side}, ${g.from}-${g.to} m)`).join(", ")}, from FIA 2026 Singapore GP Doc 7 (pit lane drawing and emergency exits map; refuge openings 20 m long, assumed)` : ""}.`] : []),

@@ -23,6 +23,7 @@ import { rlpRaster, RLP_LICENCE, RLP_ATTRIBUTION } from "./lib/rlp";
 import { gsiDem, GSI_LICENCE, GSI_ATTRIBUTION, GSI_DEM_URL } from "./lib/gsi";
 import { ignDem, IGN_LICENCE, IGN_ATTRIBUTION, IGN_WMS, IGN_DEM_LAYER } from "./lib/ign";
 import { ukRaster, UK_LICENCE, UK_ATTRIBUTION, UK_CATALOGUE, UK_YEAR } from "./lib/uk";
+import { usgsDem, usgsUrl, USGS_TILES, USGS_LICENCE, USGS_ATTRIBUTION, USGS_CATALOGUE } from "./lib/usgs";
 
 const RAW = "data/raw";
 mkdirSync(RAW, { recursive: true });
@@ -224,6 +225,24 @@ const CONFIGS = {
     minRadius: 10,
     widthNote: "Road width 12 m is an assumption; Marina Bay's streets vary in width along the circuit.",
   },
+  // Miami International Autodrome (PO #917, EM #919-#923). OSM relation 20204222 holds only an untagged
+  // area outline, so the lap is the raceway ways in race order: the seven one-way ways that close the
+  // 5,412 m circuit (the four short alternatives between their junctions and the pit lane are left
+  // out). Heights from the USGS 3DEP 1 m lidar tile (2023-24, after the circuit was built).
+  miami: {
+    out: "public/data/miami-lap.json",
+    name: "Miami International Autodrome",
+    ways: [1017340351, 1485453204, 1472684485, 1485453202, 1485453200, 1472686141, 1485453197],
+    osmFile: "osm-miami-ways.json",
+    startNote: "the first node of OSM way 1017340351 (node 9383628199, on the start-finish straight)",
+    closed: true,
+    runUp: 0,
+    tileNote: "",
+    source: "usgs",
+    roadWidth: 12,
+    bacinger: "us-2022",
+    officialLength: 5412,
+  },
 };
 type Bank = { name: string; full: [number, number]; taper: [number, number]; profile: number[]; concrete: [number, number]; concreteTo: number };
 const CFG = CONFIGS[(process.argv[2] ?? "lap") as keyof typeof CONFIGS];
@@ -235,6 +254,7 @@ const RLP = CFG.source === "rlp";
 const GSI = CFG.source === "gsi";
 const IGN = CFG.source === "ign";
 const UK = CFG.source === "uk";
+const US = CFG.source === "usgs";
 // No terrain model: a level road at FLAT_HEIGHT, labelled as an assumption in the output (Marina Bay).
 const FLAT = CFG.source === "flat";
 const FLAT_HEIGHT = 0;
@@ -257,8 +277,9 @@ proj4.defs("EPSG:25832", "+proj=utm +zone=32 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0
 // SVY21 (Singapore TM), the Singapore Land Authority's grid.
 proj4.defs("EPSG:3414", "+proj=tmerc +lat_0=1.36666666666667 +lon_0=103.833333333333 +k=1 +x_0=28001.642 +y_0=38744.572 +ellps=WGS84 +units=m +no_defs");
 // EPSG:6674 (Japan Plane Rectangular CS VI) is defined in scripts/lib/gsi.ts, EPSG:2154 (Lambert-93)
-// in scripts/lib/ign.ts, EPSG:27700 (British National Grid) in scripts/lib/uk.ts.
-const CRS = RLP ? "EPSG:25832" : GSI ? "EPSG:6674" : IGN ? "EPSG:2154" : UK ? "EPSG:27700" : FLAT ? "EPSG:3414" : "EPSG:3812";
+// in scripts/lib/ign.ts, EPSG:27700 (British National Grid) in scripts/lib/uk.ts, EPSG:26917 (NAD83 / UTM
+// 17N) in scripts/lib/usgs.ts.
+const CRS = RLP ? "EPSG:25832" : GSI ? "EPSG:6674" : IGN ? "EPSG:2154" : UK ? "EPSG:27700" : FLAT ? "EPSG:3414" : US ? USGS_TILES[process.argv[2]][0].crs : "EPSG:3812";
 // Geographic to the circuit's metric CRS (Belgian Lambert 2008 at Spa, UTM 32N at the Nürburgring,
 // Japan Plane Rectangular CS VI at Suzuka, Lambert-93 at Monaco, British National Grid at Silverstone).
 const toLambert = (lon: number, lat: number) => proj4("EPSG:4326", CRS, [lon, lat]) as [number, number];
@@ -277,7 +298,7 @@ const osmQuery = RELATION && (EXTRA.length || Object.keys(TRIM).length)
   : RELATION
   ? `[out:json][timeout:60];relation(${RELATION});out body;way(r);out tags geom;`
   : `[out:json][timeout:60];way(id:${WAY_IDS.join(",")});out tags geom;`;
-const osmFile = RELATION ? `osm-${process.argv[2]}-rel.json` : CFG.closed ? "osm-spa-raceway-lap.json" : "osm-spa-raceway.json";
+const osmFile = RELATION ? `osm-${process.argv[2]}-rel.json` : (CFG as { osmFile?: string }).osmFile ?? (CFG.closed ? "osm-spa-raceway-lap.json" : "osm-spa-raceway.json");
 const osm = await cached(osmFile, async () => {
   for (const ep of OVERPASS) {
     const r = await fetch(ep, { method: "POST", body: new URLSearchParams({ data: osmQuery }), headers: { "User-Agent": "formula1-tracks-bake/0.1" } });
@@ -566,6 +587,12 @@ if (RLP) {
   const r = await ukRaster("dtm", Math.min(...xs) - 20, Math.min(...ys) - 20, Math.max(...xs) + 20, Math.max(...ys) + 20);
   dtm = (p) => r.sample(p[0], p[1]);
   ukTiles = r.tiles;
+} else if (US) {
+  // No dip repair here: the circuit carries no bridge, and where it passes under the highway ramps the
+  // dip in the lidar ground is the real road (EM #921).
+  const all = [...plan, ...shoulderPts.flat()], xs = all.map((p) => p[0]), ys = all.map((p) => p[1]);
+  const r = await usgsDem(USGS_TILES[process.argv[2]], Math.min(...xs) - 20, Math.min(...ys) - 20, Math.max(...xs) + 20, Math.max(...ys) + 20);
+  dtm = (p) => r.sample(p[0], p[1]);
 } else if (FLAT) {
   dtm = () => FLAT_HEIGHT;
 } else await fillCells([...plan.flatMap(cellKeys), ...shoulderPts.flat().flatMap(cellKeys)]);
@@ -812,6 +839,14 @@ const out = {
       resolutionM: null,
       license: "n/a",
       attribution: "",
+    } : US ? {
+      title: "USGS 3D Elevation Program 1 m DEM (lidar, bare earth)",
+      url: USGS_CATALOGUE,
+      service: `cloud-optimised GeoTIFF tiles (${CRS}): ${USGS_TILES[process.argv[2]].map(usgsUrl).join(", ")}`,
+      acquisitionDates: USGS_TILES[process.argv[2]].map((t) => `${t.project}: ${t.acquired}`).join("; "),
+      resolutionM: 1,
+      license: USGS_LICENCE,
+      attribution: USGS_ATTRIBUTION,
     } : UK ? {
       title: `Environment Agency LIDAR Composite DTM ${UK_YEAR} (1 m digital terrain model, ground surface)`,
       url: UK_CATALOGUE,
@@ -861,7 +896,7 @@ const out = {
       retrieved: `OSM data as of ${osmStamp}`,
     },
     sourceCrs: CRS,
-    heightDatum: FLAT ? "none (level road, assumed)" : UK ? "Ordnance Datum Newlyn (EA LIDAR heights)" : IGN ? "NGF-IGN69 (IGN RGE ALTI heights)" : GSI ? "Tokyo Bay mean sea level (T.P., JGD2011 vertical)" : RLP ? [...new Set(rlpMetas.map((m) => m.heightDatum))].join(", ") + " (DHHN2016 normal heights)" : "Ostend height (DNG/TAW), EPSG:5710",
+    heightDatum: FLAT ? "none (level road, assumed)" : US ? "NAVD 88 (USGS 3DEP heights)" : UK ? "Ordnance Datum Newlyn (EA LIDAR heights)" : IGN ? "NGF-IGN69 (IGN RGE ALTI heights)" : GSI ? "Tokyo Bay mean sea level (T.P., JGD2011 vertical)" : RLP ? [...new Set(rlpMetas.map((m) => m.heightDatum))].join(", ") + " (DHHN2016 normal heights)" : "Ostend height (DNG/TAW), EPSG:5710",
     localOrigin: { crs: CRS, easting: r2(origin.e), northing: r2(origin.n), height: r2(origin.h) },
     axes: "X east, Y up, Z south (Z = -(northing - origin.northing)); metres",
     roadWidthM: ROAD_W,
@@ -894,13 +929,15 @@ const out = {
       "Shoulder outer edge = raw bilinear DTM.",
     notes: [
       CLOSED
-        ? `Closed loop starting at ${RELATION ? `the first member way of OSM relation ${RELATION}${(CFG as { startWay?: number }).startWay ? ` (way ${(CFG as { startWay?: number }).startWay})` : ""}` : "the Bus Stop chicane exit"}; the last cross-section joins the first (seam step ${seamStep!.plan} m in plan, ${seamStep!.height} m in height).`
+        ? `Closed loop starting at ${RELATION ? `the first member way of OSM relation ${RELATION}${(CFG as { startWay?: number }).startWay ? ` (way ${(CFG as { startWay?: number }).startWay})` : ""}` : (CFG as { startNote?: string }).startNote ?? "the Bus Stop chicane exit"}; the last cross-section joins the first (seam step ${seamStep!.plan} m in plan, ${seamStep!.height} m in height).`
         : `Starts ${CFG.runUp} m before the La Source braking point on the pit straight; ends at the start of OSM way 'Les Combes' (turn-in), so the whole Kemmel braking zone is included.`,
       IGN
         ? `Road width ${ROAD_W} m is an assumption (Monaco's streets are narrower than a permanent circuit); the real width varies along the circuit.`
         : (CFG as { widthNote?: string }).widthNote ?? `Road width ${ROAD_W} m is an assumption (FIA minimum for new permanent circuits); the real width varies along the circuit.`,
       FLAT
         ? "No terrain model: the road is level (an assumption, not a survey)."
+        : US
+        ? "DTM read as a window of the USGS 3DEP 1 m cloud-optimised GeoTIFF (bilinear between 1 m cell centres); OSM positions reach NAD83 / UTM 17N through proj4 (NAD83 taken as WGS84, about 1 m)."
         : UK
         ? "DTM read from the Environment Agency's 5 km GeoTIFF tile (bilinear between 1 m cell centres); OSM positions reach British National Grid through the 7-parameter Helmert shift (about 2 m)."
         : IGN

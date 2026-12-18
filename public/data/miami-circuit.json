@@ -1,0 +1,139 @@
+{
+  "id": "miami",
+  "name": "Miami International Autodrome",
+  "short": "Miami",
+  "turns": [
+    {
+      "n": 1,
+      "name": "",
+      "in": 5056,
+      "out": 5112
+    },
+    {
+      "n": 2,
+      "name": "",
+      "in": 5164,
+      "out": 5212
+    },
+    {
+      "n": 3,
+      "name": "",
+      "in": 5226,
+      "out": 5316
+    },
+    {
+      "n": 4,
+      "name": "",
+      "in": 392,
+      "out": 482
+    },
+    {
+      "n": 5,
+      "name": "",
+      "in": 526,
+      "out": 624
+    },
+    {
+      "n": 6,
+      "name": "",
+      "in": 670,
+      "out": 752
+    },
+    {
+      "n": 7,
+      "name": "",
+      "in": 804,
+      "out": 864
+    },
+    {
+      "n": 8,
+      "name": "",
+      "in": 870,
+      "out": 972
+    },
+    {
+      "n": 9,
+      "name": "",
+      "in": 1440,
+      "out": 1506
+    },
+    {
+      "n": 10,
+      "name": "",
+      "in": 1752,
+      "out": 1878
+    },
+    {
+      "n": 11,
+      "name": "",
+      "in": 2384,
+      "out": 2436
+    },
+    {
+      "n": 12,
+      "name": "",
+      "in": 2472,
+      "out": 2594
+    },
+    {
+      "n": 13,
+      "name": "",
+      "in": 2636,
+      "out": 2688
+    },
+    {
+      "n": 14,
+      "name": "",
+      "in": 2722,
+      "out": 2752
+    },
+    {
+      "n": 15,
+      "name": "",
+      "in": 2754,
+      "out": 2784
+    },
+    {
+      "n": 16,
+      "name": "",
+      "in": 2840,
+      "out": 2884
+    },
+    {
+      "n": 17,
+      "name": "",
+      "in": 4158,
+      "out": 4222
+    },
+    {
+      "n": 18,
+      "name": "",
+      "in": 4300,
+      "out": 4376
+    },
+    {
+      "n": 19,
+      "name": "",
+      "in": 4446,
+      "out": 4614
+    }
+  ],
+  "controlLine": 4672,
+  "startLine": 4830,
+  "sectorLines": [
+    4672,
+    1062,
+    2926
+  ],
+  "sectorsEstimated": false,
+  "calloutLead": 150,
+  "roadWidth": 12,
+  "trackLimit": 7.2,
+  "simTrackingMargin": 0.8,
+  "notes": [
+    "Corners at fixed stations (19), numbered from FIA 2026 Miami circuit map (Doc 2, corner numbers); entry and exit read from this centerline's curvature (listed in scripts/bake-circuit.ts); name = the OSM way the corner sits on, where it has one.",
+    "Control (start/finish) line at station 4672 m: the control stripe on the USDA NAIP photo (17 Nov 2025) at E576218 N2871455, NAD83 / UTM 17N (EM #922) (1.6 m from ours). Start line (grid front) at station 4830 m, 158 m after it: FIA 2026 Miami GP competition visa, p. 4 (start line 158 m after the control line).",
+    "Sector lines at the mapped intermediates (FIA 2026 Miami circuit map (Doc 2): intermediate 1, 110 m after T8; intermediate 2, 70 m after T16), measured from each corner's apex (its point of greatest curvature): stations 1062 and 2926 m, so sectors of 1796, 1864 and 1746 m on this 5406 m centerline. The same map's sector lengths (1866 m, 1730 m, 1816 m) would put the sector 2 line 68 m earlier, near the T16 apex (EM #923).",
+    "Road width 12 m and track limit 7.2 m from the centerline (car centre) are assumptions, as at Spa; the real width varies."
+  ]
+}
