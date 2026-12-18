@@ -14,6 +14,7 @@ type Entry = { id: string; source: string; name: string; city: string; country: 
 const ROSTER: Entry[] = [
   { id: 'spa', source: 'be-1925', name: 'Spa-Francorchamps', city: 'Francorchamps', country: 'Belgium', flag: '🇧🇪', round: 10, playable: 'spa' },
   { id: 'nurburgring-gp', source: 'de-1927', name: 'Nürburgring GP', city: 'Nürburg', country: 'Germany', flag: '🇩🇪', playable: 'nurburgring-gp' },
+  { id: 'nordschleife', source: '', name: 'Nürburgring Nordschleife', city: 'Nürburg', country: 'Germany', flag: '🇩🇪', playable: 'nordschleife' },
   { id: 'albert-park', source: 'au-1953', name: 'Albert Park', city: 'Melbourne', country: 'Australia', flag: '🇦🇺', round: 1 },
   { id: 'shanghai', source: 'cn-2004', name: 'Shanghai International Circuit', city: 'Shanghai', country: 'China', flag: '🇨🇳', round: 2 },
   { id: 'suzuka', source: 'jp-1962', name: 'Suzuka', city: 'Suzuka', country: 'Japan', flag: '🇯🇵', round: 3, playable: 'suzuka' },
@@ -95,7 +96,7 @@ const circuits = ROSTER.map((e) => {
 writeFileSync(new URL('../public/data/catalog.json', import.meta.url), JSON.stringify({
   box: BOX,
   calendar: { season: 2026, source: 'https://www.formula1.com/en/racing/2026', read: '2026-11-08', rounds: 23 },
-  attribution: 'Circuit outlines: bacinger/f1-circuits (MIT); Spa, Nürburgring GP, Suzuka, Monaco and Silverstone from this site\'s own survey-based centerlines.',
+  attribution: 'Circuit outlines: bacinger/f1-circuits (MIT); Spa, Nürburgring GP, Nordschleife, Suzuka, Monaco and Silverstone from this site\'s own survey-based centerlines.',
   circuits,
 }));
 console.log(`catalog: ${circuits.length} circuits (${circuits.filter((c) => c.playable).length} playable)`);

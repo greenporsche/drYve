@@ -18,7 +18,7 @@ type Guide = { source: string; turns: [string, string][]; numbering?: string };
 // Barriers along the road edges (src/barriers.ts): offset of the inner face outside the road edge, height
 // above it, and stretches where one side stands further out (full offset from+taper to to-taper).
 type Barriers = { offset: number; height: number; widen?: { side: "left" | "right"; from: number; to: number; offset: number; taper: number }[] };
-const CFG: Record<string, { name: string; short: string; bacinger: string; osm: string; roadWidth: number; trackLimit: number; guide?: Guide; simTrackingMargin?: number; startFinish?: { lonLat: [number, number]; source: string }; startAt?: { lonLat: [number, number]; source: string }; sectors?: { lengths: [number, number, number]; source: string }; barriers?: Barriers; pavedShoulders?: boolean }> = {
+const CFG: Record<string, { name: string; short: string; bacinger: string; osm: string; roadWidth: number; trackLimit: number; guide?: Guide; simTrackingMargin?: number; startFinish?: { lonLat: [number, number]; source: string }; startAt?: { lonLat: [number, number]; source: string }; sectionNames?: boolean; sectors?: { lengths: [number, number, number]; source: string }; barriers?: Barriers; pavedShoulders?: boolean }> = {
   "nurburgring-gp": {
     name: "Nürburgring Grand Prix circuit",
     short: "Nürburgring GP",
@@ -136,6 +136,23 @@ const CFG: Record<string, { name: string; short: string; bacinger: string; osm: 
       ],
     },
   },
+  // The Nordschleife on its own (PO #789, EM #790, #792): timed from T13 back to T13. OSM names every
+  // section of the route (Hatzenbach, Flugplatz, Fuchsröhre, Karussell, Pflanzgarten...), so corners
+  // take the name of the section they sit on; numbered in race order from the control line.
+  nordschleife: {
+    name: "Nürburgring Nordschleife",
+    short: "Nordschleife",
+    bacinger: "",
+    osm: "osm-nordschleife-rel.json",
+    roadWidth: 9,
+    trackLimit: 5.7, // half the 9 m road plus 1.2 m, as at the other circuits
+    startFinish: { lonLat: [6.951275, 50.337751], source: "start of the OSM way named T13 (node 506284053), where the Nordschleife lap is timed (EM #790)" },
+    sectionNames: true,
+    // Simulation's planner uses 72% of the car's lateral grip, as at Suzuka: at 0.8 and above the
+    // level-5 driver runs wide on the way into tightening corners (Sabine-Schmitz-Kurve, Aremberg,
+    // Brünnchen) on this narrow road; 0.75 and below finish a clean lap.
+    simTrackingMargin: 0.72,
+  },
 };
 const cfg = CFG[ID];
 if (!cfg) throw new Error(`unknown circuit ${ID}`);
@@ -162,7 +179,7 @@ const nearest = (x: number, z: number) => {
 const wrapSt = (s: number) => ((s % L) + L) % L;
 
 // Control line from the bacinger centerline's first point, or the circuit's own start-finish point.
-const bac = JSON.parse(await Bun.file(`data/raw/bacinger-${cfg.bacinger}.geojson`).text()).features[0].geometry.coordinates;
+const bac = cfg.bacinger ? JSON.parse(await Bun.file(`data/raw/bacinger-${cfg.bacinger}.geojson`).text()).features[0].geometry.coordinates : null;
 const sfAt = cfg.startFinish?.lonLat ?? bac[0];
 const sf = nearest(...(local(sfAt[0], sfAt[1]) as [number, number]));
 const CONTROL = Math.round(dist[sf.k]);
@@ -197,9 +214,17 @@ for (let j = 0; j < N + 50; j++) {
   }
 }
 
+// A corner that runs across the seam (the Nordschleife's kink onto the T13 straight, where its lap
+// starts) is found twice: from its real start at the end of the loop, and again from the first samples.
+// Keep the one that wraps.
+for (let i = corners.length - 1; i >= 0; i--)
+  if (corners.some((w) => w !== corners[i] && w.out < w.in && corners[i].in < corners[i].out && corners[i].in <= w.out)) corners.splice(i, 1);
+
 // Names from the OSM ways they sit on.
 const osm = JSON.parse(await Bun.file(`data/raw/${cfg.osm}`).text());
-const named = osm.elements.filter((e: any) => e.type === "way" && e.tags?.name && !/anbindung|strecke/i.test(e.tags.name));
+// GP-Strecke and Anbindung ways name the whole road, not a corner; the Nordschleife's section names
+// (one of them Steilstrecke) are all corner or section names, so none is skipped there.
+const named = osm.elements.filter((e: any) => e.type === "way" && e.tags?.name && (cfg.sectionNames ? e.tags.name !== "Nürburgring Nordschleife" : !/anbindung|strecke/i.test(e.tags.name)));
 function nameAt(st: number): string {
   const k = dist.findIndex((d) => d >= st);
   const x = pts[k * 3], z = pts[k * 3 + 2];

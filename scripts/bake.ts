@@ -5,6 +5,7 @@
 //      bun scripts/bake.ts suzuka           Suzuka GP circuit -> public/data/suzuka-lap.json
 //      bun scripts/bake.ts monaco           Monaco GP circuit -> public/data/monaco-lap.json
 //      bun scripts/bake.ts silverstone      Silverstone GP circuit -> public/data/silverstone-lap.json
+//      bun scripts/bake.ts nordschleife     Nürburgring Nordschleife -> public/data/nordschleife-lap.json
 // Height sources: Spa = SPW Wallonia MNT (below); Nürburgring = LVermGeo RLP DGM1 tiles
 // (scripts/lib/rlp.ts); Suzuka = GSI DEM5A tiles (scripts/lib/gsi.ts); Monaco = IGN RGE ALTI
 // (scripts/lib/ign.ts); Silverstone = Environment Agency LIDAR Composite DTM (scripts/lib/uk.ts).
@@ -164,6 +165,30 @@ const CONFIGS = {
     roadWidth: 12,
     bacinger: "gb-1948",
   },
+  // Nürburgring Nordschleife on its own, the 20.832 km lap-record layout (PO #789, EM #790): OSM route
+  // relation 38566, 53 one-way raceway ways that chain into a closed loop in race direction, from the
+  // way named "T13", where the lap is timed. No GP track. Road width 9 m: OSM tags most ways 8-9 m
+  // wide (7-12 m in all). There is no bacinger/f1-circuits trace of the Nordschleife (de-1927 is the
+  // GP track), so no cross-check against one (EM #792); its length is checked against the official
+  // 20.832 km instead.
+  nordschleife: {
+    out: "public/data/nordschleife-lap.json",
+    name: "Nürburgring: Nordschleife",
+    relation: 38566,
+    startWay: 41395670,
+    ways: [] as number[],
+    closed: true,
+    runUp: 0,
+    tileNote: "",
+    source: "rlp",
+    roadWidth: 9,
+    bacinger: "",
+    officialLength: 20832,
+    // Write the road's half-widths per sample: without them the racing line assumes a 12 m road
+    // (src/raceline.ts HALF_ROAD) and plans the Nordschleife's line off its 9 m road.
+    halfWidths: true,
+    widthNote: "Road width 9 m is an assumption from OSM: most of the relation's ways are tagged 8-9 m wide (7-12 m in all); the real width varies along the circuit.",
+  },
 };
 const CFG = CONFIGS[(process.argv[2] ?? "lap") as keyof typeof CONFIGS];
 if (!CFG) throw new Error(`unknown config ${process.argv[2]}; use one of ${Object.keys(CONFIGS)}`);
@@ -230,7 +255,7 @@ for (const [id, [from, to]] of Object.entries(TRIM)) {
   w.geometry = a <= b ? w.geometry.slice(a, b + 1) : w.geometry.slice(b, a + 1).reverse();
   w.nodes = a <= b ? w.nodes.slice(a, b + 1) : w.nodes.slice(b, a + 1).reverse();
 }
-const bacinger = await cached(`bacinger-${CFG.bacinger}.geojson`, async () => (await fetch(BACINGER_URL)).text());
+const bacinger = CFG.bacinger ? await cached(`bacinger-${CFG.bacinger}.geojson`, async () => (await fetch(BACINGER_URL)).text()) : null;
 // A relation's ways are not always listed in race order (the GP relation lists the NGK chicane last):
 // chain them by connectivity from its first member, following one-way directions.
 if (RELATION) {
@@ -523,7 +548,8 @@ for (let k = 0; k < N; k++) if (onBridge[k] && !onBridge[nb(k - 1, N)]) {
 // footprint, so the ground there belongs to the lower road alone (the terrain bake leaves the deck
 // out of the ground's boundary) and the deck ends sit on the ground.
 const CROSS_CLEAR = 4; // m
-const overRoad = (k: number) => shoulderPts[k].some((q) => plan.some((c, j) => Math.abs(nb(j - k + N / 2, N) - N / 2) > 100 && Math.hypot(q[0] - c[0], q[1] - c[1]) < outerOff + CROSS_CLEAR));
+// k may run past the seam (the Nordschleife's start sits between two short bridges): wrap it.
+const overRoad = (k: number) => shoulderPts[nb(k, N)].some((q) => plan.some((c, j) => Math.abs(nb(j - k + N / 2, N) - N / 2) > 100 && Math.hypot(q[0] - c[0], q[1] - c[1]) < outerOff + CROSS_CLEAR));
 const crossingExtended: number[] = [];
 const crossingDecks: [number, number][] = []; // section ranges (inclusive) of decks over the circuit itself
 for (const run of bridgeRuns) {
@@ -647,7 +673,7 @@ const length = CLOSED ? r2(distance[N - 1] + Math.hypot(step(N - 1), h[0] - h[N 
 const seamStep = CLOSED ? { plan: r2(step(N - 1)), height: r2(h[0] - h[N - 1]) } : null;
 
 // ---------- cross-check vs bacinger/f1-circuits ----------
-const bac: P[] = bacinger.features[0].geometry.coordinates.map(([lon, lat]: number[]) => toLambert(lon, lat));
+const bac: P[] = bacinger ? bacinger.features[0].geometry.coordinates.map(([lon, lat]: number[]) => toLambert(lon, lat)) : [];
 function distToPolyline(p: P, line: P[]): number {
   let best = Infinity;
   for (let i = 0; i < line.length - 1; i++) {
@@ -658,9 +684,12 @@ function distToPolyline(p: P, line: P[]): number {
   }
   return best;
 }
-const offs = plan.map((p) => distToPolyline(p, bac)).sort((a, b) => a - b);
+const offs = bac.length ? plan.map((p) => distToPolyline(p, bac)).sort((a, b) => a - b) : [];
 const q = (f: number) => offs[Math.floor(f * (offs.length - 1))].toFixed(1);
-const offsetNote = `OSM vs bacinger/f1-circuits ${CFG.bacinger} centerline offset: median ${q(0.5)} m, p95 ${q(0.95)} m, max ${q(1)} m.`;
+const OFFICIAL = (CFG as { officialLength?: number }).officialLength;
+const offsetNote = bac.length
+  ? `OSM vs bacinger/f1-circuits ${CFG.bacinger} centerline offset: median ${q(0.5)} m, p95 ${q(0.95)} m, max ${q(1)} m.`
+  : `No bacinger/f1-circuits trace for this circuit; plan length ${Math.round(planDist.at(-1)! + step(N - 1))} m against the official ${OFFICIAL} m.`;
 
 // Narrowed sections as station ranges in metres, e.g. "212-260 m, 6896-6910 m".
 function narrowedRanges(): string {
@@ -670,7 +699,7 @@ function narrowedRanges(): string {
     if (last && k - last[1] <= 2) last[1] = k;
     else r.push([k, k]);
   }
-  return r.map(([a, b]) => `${Math.round(distance[a])}-${Math.round(distance[b])} m`).join(", ");
+  return r.map(([a, b]) => `${Math.round(distance[nb(a, N)])}-${Math.round(distance[nb(b, N)])} m`).join(", ");
 }
 
 // ---------- write ----------
@@ -762,7 +791,7 @@ const out = {
         : `Starts ${CFG.runUp} m before the La Source braking point on the pit straight; ends at the start of OSM way 'Les Combes' (turn-in), so the whole Kemmel braking zone is included.`,
       IGN
         ? `Road width ${ROAD_W} m is an assumption (Monaco's streets are narrower than a permanent circuit); the real width varies along the circuit.`
-        : `Road width ${ROAD_W} m is an assumption (FIA minimum for new permanent circuits); the real width varies along the circuit.`,
+        : (CFG as { widthNote?: string }).widthNote ?? `Road width ${ROAD_W} m is an assumption (FIA minimum for new permanent circuits); the real width varies along the circuit.`,
       UK
         ? "DTM read from the Environment Agency's 5 km GeoTIFF tile (bilinear between 1 m cell centres); OSM positions reach British National Grid through the 7-parameter Helmert shift (about 2 m)."
         : IGN
@@ -773,11 +802,11 @@ const out = {
         ? "DTM read from the official 1 km DGM1 GeoTIFF tiles (bilinear between 1 m cell centres)."
         : "DTM read cell-by-cell through the MapServer identify operation (raw 0.5 m cell values); SPW offers no bbox GeoTIFF export.",
       bridgeRuns.length
-        ? `Bridge decks (OSM bridge=yes; the terrain model excludes bridges): road and shoulder height interpolated linearly between the ground at each end, at stations ${bridgeRuns.map(([a, b]) => `${Math.round(distance[a])}-${Math.round(distance[b])} m`).join(", ")}.`
+        ? `Bridge decks (OSM bridge=yes; the terrain model excludes bridges): road and shoulder height interpolated linearly between the ground at each end, at stations ${bridgeRuns.map(([a, b]) => `${Math.round(distance[nb(a, N)])}-${Math.round(distance[nb(b, N)])} m`).join(", ")}.`
         : "No bridge decks on this route.",
-      ...(tunnelRuns.length ? [`Tunnel (OSM tunnel=yes; the terrain model is the ground above): road and floor height estimated linearly between the ground at the two portals, at stations ${tunnelRuns.map(([a, b]) => `${Math.round(distance[a])}-${Math.round(distance[b])} m`).join(", ")}.`] : []),
+      ...(tunnelRuns.length ? [`Tunnel (OSM tunnel=yes; the terrain model is the ground above): road and floor height estimated linearly between the ground at the two portals, at stations ${tunnelRuns.map(([a, b]) => `${Math.round(distance[nb(a, N)])}-${Math.round(distance[nb(b, N)])} m`).join(", ")}.`] : []),
       ...(crossingExtended.length ? [`Where the circuit crosses itself, the deck is extended (by ${crossingExtended.map((m) => `${m} m`).join(", ")} in all) until its shoulder edges are ${CROSS_CLEAR} m outside the road below, so the ground under it belongs to the lower road.`] : []),
-      ...(dipRuns.length ? [`Unmarked structures (the DGM removes bridges also where the road below carries the tag): road profile pits more than ${DIP_M} m below the chord over up to ${DIP_SPAN * 2 * SPACING} m bridged linearly, deck and shoulders, at stations ${dipRuns.map(([a, b]) => `${Math.round(distance[a])}-${Math.round(distance[b])} m`).join(", ")}.`] : []),
+      ...(dipRuns.length ? [`Unmarked structures (the DGM removes bridges also where the road below carries the tag): road profile pits more than ${DIP_M} m below the chord over up to ${DIP_SPAN * 2 * SPACING} m bridged linearly, deck and shoulders, at stations ${dipRuns.map(([a, b]) => `${Math.round(distance[nb(a, N)])}-${Math.round(distance[nb(b, N)])} m`).join(", ")}.`] : []),
       ...(LEVEL_SHOULDERS ? ["Shoulders level with the road edge (a street circuit's pavement up to the barriers), not the terrain model's ground; the terrain meets them at their outer edge."] : []),
       ...(seaEdges && !LEVEL_SHOULDERS ? [`${seaEdges} shoulder edge points have no terrain-model value (over the sea): they take the road's height.`] : []),
       offsetNote,
@@ -793,7 +822,7 @@ const out = {
   centerline: {
     ...(CLOSED ? { points: centerPts, distance, closed: true, length } : { points: centerPts, distance }),
     // Per-sample road half-widths [left, right] where the circuit has local width corrections.
-    ...(KNOTS ? { halfWidth: halfW.flatMap(([l, r]) => [r2(l), r2(r)]) } : {}),
+    ...(KNOTS || (CFG as { halfWidths?: boolean }).halfWidths ? { halfWidth: halfW.flatMap(([l, r]) => [r2(l), r2(r)]) } : {}),
   },
 };
 await Bun.write(OUT, JSON.stringify(out));

@@ -5,7 +5,7 @@ import { CAR_LIMITS } from './car';
 import { CAR, MODES } from './carconfig';
 import { RacingLineGuide } from './guide';
 import { Minimap } from './minimap';
-import { TURNS, CIRCUITS, CIRCUIT_ID, CIRCUIT_NAME, CIRCUIT_SHORT, SECTOR_LINES, SECTORS_ESTIMATED, asset, loadCircuit } from './circuit';
+import { TURNS, CIRCUITS, CIRCUIT_ID, CIRCUIT_NAME, CIRCUIT_SHORT, SECTOR_LINES, SECTORS_ESTIMATED, asset, loadCircuit, turnMid } from './circuit';
 import { addStartFinish, roadFrame } from './startline';
 import { formatTime } from './lap';
 import { ElevationStrip } from './elevation';
@@ -359,7 +359,8 @@ async function start() {
   // Where each turn's label hangs in the scene: 4 m above the road at the turn's midpoint.
   const turnAnchors = new Map(
     TURNS.map((t) => {
-      const i = track.centerline.distance.findIndex((d) => d >= (t.in + t.out) / 2);
+      const dist = track.centerline.distance, mid = turnMid(t, track.centerline.length ?? dist[dist.length - 1]);
+      const i = Math.max(0, dist.findIndex((d) => d >= mid));
       const c = track.centerline.points;
       return [t.n, new THREE.Vector3(c[i * 3], c[i * 3 + 1] + 4, c[i * 3 + 2])];
     }),

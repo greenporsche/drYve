@@ -1,0 +1,382 @@
+{
+  "id": "nordschleife",
+  "name": "Nürburgring Nordschleife",
+  "short": "Nordschleife",
+  "turns": [
+    {
+      "n": 1,
+      "name": "Sabine-Schmitz-Kurve",
+      "osmName": "Sabine-Schmitz-Kurve",
+      "in": 260,
+      "out": 346
+    },
+    {
+      "n": 2,
+      "name": "Hatzenbach",
+      "osmName": "Hatzenbach",
+      "in": 1002,
+      "out": 1028
+    },
+    {
+      "n": 3,
+      "name": "Hatzenbach",
+      "osmName": "Hatzenbach",
+      "in": 1058,
+      "out": 1116
+    },
+    {
+      "n": 4,
+      "name": "Hatzenbach",
+      "osmName": "Hatzenbach",
+      "in": 1226,
+      "out": 1258
+    },
+    {
+      "n": 5,
+      "name": "Hatzenbach",
+      "osmName": "Hatzenbach",
+      "in": 1302,
+      "out": 1342
+    },
+    {
+      "n": 6,
+      "name": "Hatzenbach",
+      "osmName": "Hatzenbach",
+      "in": 1360,
+      "out": 1414
+    },
+    {
+      "n": 7,
+      "name": "Hocheichen",
+      "osmName": "Hocheichen",
+      "in": 1542,
+      "out": 1614
+    },
+    {
+      "n": 8,
+      "name": "Hocheichen",
+      "osmName": "Hocheichen",
+      "in": 1646,
+      "out": 1700
+    },
+    {
+      "n": 9,
+      "name": "Flugplatz",
+      "osmName": "Flugplatz",
+      "in": 2392,
+      "out": 2424
+    },
+    {
+      "n": 10,
+      "name": "Aremberg",
+      "osmName": "Aremberg",
+      "in": 3905,
+      "out": 4045
+    },
+    {
+      "n": 11,
+      "name": "Fuchsröhre",
+      "osmName": "Fuchsröhre",
+      "in": 5023,
+      "out": 5045
+    },
+    {
+      "n": 12,
+      "name": "Adenauer Forst",
+      "osmName": "Adenauer Forst",
+      "in": 5133,
+      "out": 5209
+    },
+    {
+      "n": 13,
+      "name": "Adenauer Forst",
+      "osmName": "Adenauer Forst",
+      "in": 5241,
+      "out": 5333
+    },
+    {
+      "n": 14,
+      "name": "Adenauer Forst",
+      "osmName": "Adenauer Forst",
+      "in": 5343,
+      "out": 5411
+    },
+    {
+      "n": 15,
+      "name": "Kallenhard",
+      "osmName": "Kallenhard",
+      "in": 6251,
+      "out": 6323
+    },
+    {
+      "n": 16,
+      "name": "Kallenhard",
+      "osmName": "Kallenhard",
+      "in": 6361,
+      "out": 6395
+    },
+    {
+      "n": 17,
+      "name": "Kallenhard",
+      "osmName": "Kallenhard",
+      "in": 6534,
+      "out": 6632
+    },
+    {
+      "n": 18,
+      "name": "Spiegelkurve",
+      "osmName": "Spiegelkurve",
+      "in": 6843,
+      "out": 6894
+    },
+    {
+      "n": 19,
+      "name": "Spiegelkurve",
+      "osmName": "Spiegelkurve",
+      "in": 6920,
+      "out": 6950
+    },
+    {
+      "n": 20,
+      "name": "Dreifach-Rechts",
+      "osmName": "Dreifach-Rechts",
+      "in": 7137,
+      "out": 7169
+    },
+    {
+      "n": 21,
+      "name": "Wehrseifen",
+      "osmName": "Wehrseifen",
+      "in": 7423,
+      "out": 7457
+    },
+    {
+      "n": 22,
+      "name": "Wehrseifen",
+      "osmName": "Wehrseifen",
+      "in": 7477,
+      "out": 7553
+    },
+    {
+      "n": 23,
+      "name": "Wehrseifen",
+      "osmName": "Wehrseifen",
+      "in": 7575,
+      "out": 7629
+    },
+    {
+      "n": 24,
+      "name": "Breidscheid",
+      "osmName": "Breidscheid",
+      "in": 7991,
+      "out": 8055
+    },
+    {
+      "n": 25,
+      "name": "Exmühle",
+      "osmName": "Exmühle",
+      "in": 8209,
+      "out": 8259
+    },
+    {
+      "n": 26,
+      "name": "Bergwerk",
+      "osmName": "Bergwerk",
+      "in": 8974,
+      "out": 9092
+    },
+    {
+      "n": 27,
+      "name": "Mutkurve",
+      "osmName": "Mutkurve",
+      "in": 10932,
+      "out": 10958
+    },
+    {
+      "n": 28,
+      "name": "Steilstrecke",
+      "osmName": "Steilstrecke",
+      "in": 11658,
+      "out": 11802
+    },
+    {
+      "n": 29,
+      "name": "Karussell",
+      "osmName": "Karussell",
+      "in": 12084,
+      "out": 12220
+    },
+    {
+      "n": 30,
+      "name": "Hohe Acht",
+      "osmName": "Hohe Acht",
+      "in": 12254,
+      "out": 12280
+    },
+    {
+      "n": 31,
+      "name": "Hohe Acht",
+      "osmName": "Hohe Acht",
+      "in": 12635,
+      "out": 12667
+    },
+    {
+      "n": 32,
+      "name": "Hohe Acht",
+      "osmName": "Hohe Acht",
+      "in": 12872,
+      "out": 12917
+    },
+    {
+      "n": 33,
+      "name": "Hohe Acht",
+      "osmName": "Hohe Acht",
+      "in": 12965,
+      "out": 13008
+    },
+    {
+      "n": 34,
+      "name": "Hohe Acht",
+      "osmName": "Hohe Acht",
+      "in": 13108,
+      "out": 13198
+    },
+    {
+      "n": 35,
+      "name": "Wippermann",
+      "osmName": "Wippermann",
+      "in": 13554,
+      "out": 13586
+    },
+    {
+      "n": 36,
+      "name": "Wippermann",
+      "osmName": "Wippermann",
+      "in": 13620,
+      "out": 13638
+    },
+    {
+      "n": 37,
+      "name": "Wippermann",
+      "osmName": "Wippermann",
+      "in": 13678,
+      "out": 13722
+    },
+    {
+      "n": 38,
+      "name": "Eschbach",
+      "osmName": "Eschbach",
+      "in": 13881,
+      "out": 13949
+    },
+    {
+      "n": 39,
+      "name": "Eschbach",
+      "osmName": "Eschbach",
+      "in": 14097,
+      "out": 14152
+    },
+    {
+      "n": 40,
+      "name": "Brünnchen",
+      "osmName": "Brünnchen",
+      "in": 14298,
+      "out": 14363
+    },
+    {
+      "n": 41,
+      "name": "Brünnchen",
+      "osmName": "Brünnchen",
+      "in": 14501,
+      "out": 14605
+    },
+    {
+      "n": 42,
+      "name": "Eiskurve",
+      "osmName": "Eiskurve",
+      "in": 14793,
+      "out": 14861
+    },
+    {
+      "n": 43,
+      "name": "Eiskurve",
+      "osmName": "Eiskurve",
+      "in": 14900,
+      "out": 14920
+    },
+    {
+      "n": 44,
+      "name": "Pflanzgarten",
+      "osmName": "Pflanzgarten",
+      "in": 15402,
+      "out": 15438
+    },
+    {
+      "n": 45,
+      "name": "Schwalbenschwanz",
+      "osmName": "Schwalbenschwanz",
+      "in": 16637,
+      "out": 16685
+    },
+    {
+      "n": 46,
+      "name": "Schwalbenschwanz",
+      "osmName": "Schwalbenschwanz",
+      "in": 16789,
+      "out": 16869
+    },
+    {
+      "n": 47,
+      "name": "Mini-Karussell",
+      "osmName": "Mini-Karussell",
+      "in": 17021,
+      "out": 17097
+    },
+    {
+      "n": 48,
+      "name": "Galgenkopf",
+      "osmName": "Galgenkopf",
+      "in": 17406,
+      "out": 17442
+    },
+    {
+      "n": 49,
+      "name": "Hohenrain",
+      "osmName": "Hohenrain",
+      "in": 20635,
+      "out": 20693
+    },
+    {
+      "n": 50,
+      "name": "Hohenrain",
+      "osmName": "Hohenrain",
+      "in": 20713,
+      "out": 20753
+    },
+    {
+      "n": 51,
+      "name": "T13",
+      "osmName": "T13",
+      "in": 20803,
+      "out": 40
+    }
+  ],
+  "controlLine": 0,
+  "startLine": 100,
+  "sectorLines": [
+    0,
+    6936,
+    13871
+  ],
+  "sectorsEstimated": true,
+  "calloutLead": 150,
+  "roadWidth": 9,
+  "trackLimit": 5.7,
+  "simTrackingMargin": 0.72,
+  "notes": [
+    "Corners found from centerline curvature (51), numbered in race order from the control line and named after the OSM way they sit on where it has a name; not the official FIA turn numbering.",
+    "Control (start/finish) line at station 0 m: start of the OSM way named T13 (node 506284053), where the Nordschleife lap is timed (EM #790) (0.4 m from ours). Start line (grid front) assumed 100 m after it, so the grid sits past the control line as at Spa.",
+    "Sector lines split the lap into approximate thirds (official sector points not sourced).",
+    "Road width 9 m and track limit 5.7 m from the centerline (car centre) are assumptions, as at Spa; the real width varies."
+  ]
+}

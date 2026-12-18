@@ -1,5 +1,5 @@
 import type { Track } from './surface';
-import { SECTOR_LINES, TURNS } from './circuit';
+import { SECTOR_LINES, TURNS, turnMid } from './circuit';
 
 // Lap elevation profile from the baked centerline heights, with sector boundaries, turn numbers
 // and a marker at the car's station. The strip starts at the control line, like a lap does.
@@ -98,12 +98,14 @@ export class ElevationStrip {
     c.font = '600 9px system-ui, sans-serif';
     c.fillStyle = 'rgba(255,255,255,0.8)';
     c.textAlign = 'center';
-    let lastX = -Infinity;
+    // Checked against every number drawn, not only the last: a turn across the seam (the Nordschleife's
+    // T51) is listed last but drawn at the left end, beside T1.
+    const drawn: number[] = [];
     for (const t of TURNS) {
-      const tx = this.x((t.in + t.out) / 2);
-      if (Math.abs(tx - lastX) < 14) continue; // too close to read; the neighbour already labels it
+      const tx = this.x(turnMid(t, this.length));
+      if (drawn.some((x) => Math.abs(tx - x) < 14)) continue; // too close to read; a neighbour already labels it
       c.fillText(String(t.n), tx, floorY + 4);
-      lastX = tx;
+      drawn.push(tx);
     }
 
     // Altitude scale.

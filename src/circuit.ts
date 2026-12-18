@@ -1,4 +1,4 @@
-// The circuit being driven, chosen by the page URL (?track=spa | nurburgring-gp | suzuka | monaco | silverstone; Spa by default).
+// The circuit being driven, chosen by the page URL (?track=spa | nurburgring-gp | suzuka | monaco | silverstone | nordschleife; Spa by default).
 // Its teaching data (turn names and stations, timing lines, road width and track limit) comes from
 // public/data/<id>-circuit.json; its baked assets are public/data/<id>-*.json. Changing circuit
 // reloads the page, so only one circuit's assets are ever loaded.
@@ -19,10 +19,14 @@ export const CIRCUITS = [
   { id: 'suzuka', label: 'Suzuka' },
   { id: 'monaco', label: 'Monaco' },
   { id: 'silverstone', label: 'Silverstone' },
+  { id: 'nordschleife', label: 'Nordschleife' },
 ];
 const requested = SETTINGS.track;
 export const CIRCUIT_ID = CIRCUITS.some((c) => c.id === requested) ? requested! : 'spa';
 export const asset = (file: string) => `${SETTINGS.dataBase}${CIRCUIT_ID}-${file}`;
+// A turn's midpoint station. A turn can run across the lap's seam (the Nordschleife's last turn,
+// 20,803 -> 40 m at T13), so the midpoint wraps rather than landing halfway round the lap.
+export const turnMid = (t: Turn, lapLength: number) => (t.out >= t.in ? (t.in + t.out) / 2 : ((t.in + t.out + lapLength) / 2) % lapLength);
 
 export let CIRCUIT_NAME = '';
 export let CIRCUIT_SHORT = ''; // short name for the tab title and picker
