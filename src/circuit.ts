@@ -20,6 +20,7 @@ export const CIRCUITS = [
   { id: 'monaco', label: 'Monaco' },
   { id: 'silverstone', label: 'Silverstone' },
   { id: 'nordschleife', label: 'Nordschleife' },
+  { id: 'marina-bay', label: 'Marina Bay' },
 ];
 const requested = SETTINGS.track;
 export const CIRCUIT_ID = CIRCUITS.some((c) => c.id === requested) ? requested! : 'spa';

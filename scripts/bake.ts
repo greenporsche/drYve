@@ -198,6 +198,32 @@ const CONFIGS = {
       { name: "Mini-Karussell", full: [17030, 17105], taper: [16990, 17140], profile: [-0.79, -0.35, 0, 0.24, 0.43], concrete: [17043, 17105], concreteTo: 1 },
     ],
   },
+  // Marina Bay Street Circuit, Singapore (PO #852, EM #854): OSM relation 421263 in race direction from
+  // the pit straight (its first member, way 686335807, carries the Start Line and Finish Line nodes).
+  // The pit lane members are left out. Its public-road members are one-way streets mapped in traffic
+  // direction, against the race in places, so they are turned to follow the chain (streetOneways).
+  // No open terrain model of Singapore is used yet: the road is flat (source "flat"), labelled as an
+  // assumption, until S11.2 settles the surface (EM #854: city surface models carry roofs and bridges).
+  "marina-bay": {
+    out: "public/data/marina-bay-lap.json",
+    name: "Marina Bay Street Circuit",
+    relation: 421263,
+    startWay: 686335807,
+    skipRoles: ["pitlane"],
+    streetOneways: true,
+    ways: [] as number[],
+    closed: true,
+    runUp: 0,
+    tileNote: "",
+    source: "flat",
+    roadWidth: 12,
+    bacinger: "sg-2008",
+    officialLength: 4927,
+    // OSM draws the street corners as sharp Vs: round them to at least a 10 m radius (a slow F1
+    // hairpin), or the 12 m road's inside edge folds over itself.
+    minRadius: 10,
+    widthNote: "Road width 12 m is an assumption; Marina Bay's streets vary in width along the circuit.",
+  },
 };
 type Bank = { name: string; full: [number, number]; taper: [number, number]; profile: number[]; concrete: [number, number]; concreteTo: number };
 const CFG = CONFIGS[(process.argv[2] ?? "lap") as keyof typeof CONFIGS];
@@ -209,6 +235,9 @@ const RLP = CFG.source === "rlp";
 const GSI = CFG.source === "gsi";
 const IGN = CFG.source === "ign";
 const UK = CFG.source === "uk";
+// No terrain model: a level road at FLAT_HEIGHT, labelled as an assumption in the output (Marina Bay).
+const FLAT = CFG.source === "flat";
+const FLAT_HEIGHT = 0;
 // Ways to add to a relation's members, and member ways to use only between two of their nodes (in
 // race order); both need the ways' node ids, so the query asks for them.
 const EXTRA: number[] = (CFG as { extraWays?: number[] }).extraWays ?? [];
@@ -225,9 +254,11 @@ proj4.defs(
     "+x_0=649328 +y_0=665262 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs",
 );
 proj4.defs("EPSG:25832", "+proj=utm +zone=32 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs");
+// SVY21 (Singapore TM), the Singapore Land Authority's grid.
+proj4.defs("EPSG:3414", "+proj=tmerc +lat_0=1.36666666666667 +lon_0=103.833333333333 +k=1 +x_0=28001.642 +y_0=38744.572 +ellps=WGS84 +units=m +no_defs");
 // EPSG:6674 (Japan Plane Rectangular CS VI) is defined in scripts/lib/gsi.ts, EPSG:2154 (Lambert-93)
 // in scripts/lib/ign.ts, EPSG:27700 (British National Grid) in scripts/lib/uk.ts.
-const CRS = RLP ? "EPSG:25832" : GSI ? "EPSG:6674" : IGN ? "EPSG:2154" : UK ? "EPSG:27700" : "EPSG:3812";
+const CRS = RLP ? "EPSG:25832" : GSI ? "EPSG:6674" : IGN ? "EPSG:2154" : UK ? "EPSG:27700" : FLAT ? "EPSG:3414" : "EPSG:3812";
 // Geographic to the circuit's metric CRS (Belgian Lambert 2008 at Spa, UTM 32N at the Nürburgring,
 // Japan Plane Rectangular CS VI at Suzuka, Lambert-93 at Monaco, British National Grid at Silverstone).
 const toLambert = (lon: number, lat: number) => proj4("EPSG:4326", CRS, [lon, lat]) as [number, number];
@@ -349,11 +380,39 @@ function movingAvg(v: number[], half: number): number[] {
 // the final spacing. Open stretch: start runUp metres before the La Source braking node. Closed loop:
 // start at the first node (Bus Stop exit) and use steps that divide the loop exactly, so the last
 // section sits one step before the first.
+// minRadius (Marina Bay): OSM maps the street corners as sharp Vs, which the +-4 m average leaves with a
+// radius of a few metres, so the road's inside edge folds over itself. Before that average, ease every
+// point of the 1 m line whose radius (through its neighbours 3 m either side) is under minRadius toward
+// its neighbours, repeatedly, until none is: only the too-tight corners change, the straights don't.
+const MIN_RADIUS: number = (CFG as { minRadius?: number }).minRadius ?? 0;
+let roundedPts = 0;
+function roundCorners(pts: P[]): P[] {
+  if (!MIN_RADIUS) return pts;
+  const n = pts.length, q = pts.map((p) => [...p] as P), moved = new Set<number>();
+  const radius = (i: number) => {
+    const a = q[wrap(i - 3, n)], b = q[i], c = q[wrap(i + 3, n)];
+    const ab = Math.hypot(b[0] - a[0], b[1] - a[1]), bc = Math.hypot(c[0] - b[0], c[1] - b[1]), ca = Math.hypot(a[0] - c[0], a[1] - c[1]);
+    const cross = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+    return cross < 1e-9 ? Infinity : (ab * bc * ca) / (2 * cross);
+  };
+  for (let pass = 0; pass < 5000; pass++) {
+    const tight: number[] = [];
+    for (let i = 0; i < n; i++) if (radius(i) < MIN_RADIUS) tight.push(i);
+    if (!tight.length) break;
+    for (const i of tight) {
+      const a = q[wrap(i - 1, n)], c = q[wrap(i + 1, n)];
+      q[i] = [(q[i][0] + (a[0] + c[0]) / 2) / 2, (q[i][1] + (a[1] + c[1]) / 2) / 2];
+      moved.add(i);
+    }
+  }
+  roundedPts = moved.size;
+  return q;
+}
 let plan: P[];
 if (CLOSED) {
   const ring = closeRing(raw);
   const rawL = cumDist(ring).at(-1)!;
-  const fine = resample(ring, rawL / Math.round(rawL)).slice(0, -1);
+  const fine = roundCorners(resample(ring, rawL / Math.round(rawL)).slice(0, -1));
   const fx = movingAvg(fine.map((p) => p[0]), 4), fy = movingAvg(fine.map((p) => p[1]), 4);
   const smooth = closeRing(fx.map((x, i) => [x, fy[i]] as P));
   const L = cumDist(smooth).at(-1)!;
@@ -436,18 +495,21 @@ const halfW: [number, number][] = plan.map((_, k) => {
 // 70% of the local centreline radius, the same rule that keeps the inside shoulder from folding (the
 // ladders across a hairpin's apex all converge on its inner kerb, so a photo reading there overstates
 // the half-width). Geometric limit, not a tuning.
+// insideCap (Marina Bay): no photo knots, but OSM's street corners are so sharp that even the nominal
+// half-width folds on the inside; there the cap may narrow the road below nominal.
+const INSIDE_CAP = !!(CFG as { insideCap?: boolean }).insideCap;
 let widthCapped = 0;
-if (KNOTS) for (let k = 0; k < N; k++) {
+if (KNOTS || INSIDE_CAP) for (let k = 0; k < N; k++) {
   const a = right[nb(k - 3, N)], b = right[nb(k + 3, N)];
   const turn = Math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]); // + = left turn
   const radius = Math.abs(turn) > 1e-6 ? (SPACING * 6) / Math.abs(turn) : Infinity, side = turn > 0 ? 0 : 1;
-  if (halfW[k][side] > 0.7 * radius) (halfW[k][side] = Math.max(ROAD_W / 2, 0.7 * radius)), widthCapped++;
+  if (halfW[k][side] > 0.7 * radius) (halfW[k][side] = KNOTS ? Math.max(ROAD_W / 2, 0.7 * radius) : 0.7 * radius), widthCapped++;
 }
 // Smooth the corrected stretch (+-3 sections, ~6 m) so a capped edge has no kinks.
-if (KNOTS) {
+if (KNOTS || INSIDE_CAP) {
   const raw = halfW.map((w) => [...w]);
   for (let k = 0; k < N; k++) {
-    if (planDist[k] <= KNOTS[0][0] || planDist[k] >= KNOTS[KNOTS.length - 1][0]) continue;
+    if (KNOTS && (planDist[k] <= KNOTS[0][0] || planDist[k] >= KNOTS[KNOTS.length - 1][0])) continue;
     for (const side of [0, 1]) {
       let sum = 0;
       for (let j = -3; j <= 3; j++) sum += raw[nb(k + j, N)][side];
@@ -507,6 +569,8 @@ if (RLP) {
   const r = await ukRaster("dtm", Math.min(...xs) - 20, Math.min(...ys) - 20, Math.max(...xs) + 20, Math.max(...ys) + 20);
   dtm = (p) => r.sample(p[0], p[1]);
   ukTiles = r.tiles;
+} else if (FLAT) {
+  dtm = () => FLAT_HEIGHT;
 } else await fillCells([...plan.flatMap(cellKeys), ...shoulderPts.flat().flatMap(cellKeys)]);
 
 // Centerline heights: bilinear DTM, then a 5-sample (+-4 m) moving average along distance.
@@ -745,7 +809,13 @@ function narrowedRanges(): string {
 const out = {
   meta: {
     name: CFG.name,
-    elevationSource: UK ? {
+    elevationSource: FLAT ? {
+      title: "None: a level road (assumed, not surveyed)",
+      note: `Every road and shoulder point is at ${FLAT_HEIGHT} m. No open terrain model is used for this circuit yet.`,
+      resolutionM: null,
+      license: "n/a",
+      attribution: "",
+    } : UK ? {
       title: `Environment Agency LIDAR Composite DTM ${UK_YEAR} (1 m digital terrain model, ground surface)`,
       url: UK_CATALOGUE,
       service: `Defra Survey Data Download, 5 km GeoTIFF tiles (EPSG:27700): ${ukTiles.join(", ")}`,
@@ -794,7 +864,7 @@ const out = {
       retrieved: `OSM data as of ${osmStamp}`,
     },
     sourceCrs: CRS,
-    heightDatum: UK ? "Ordnance Datum Newlyn (EA LIDAR heights)" : IGN ? "NGF-IGN69 (IGN RGE ALTI heights)" : GSI ? "Tokyo Bay mean sea level (T.P., JGD2011 vertical)" : RLP ? [...new Set(rlpMetas.map((m) => m.heightDatum))].join(", ") + " (DHHN2016 normal heights)" : "Ostend height (DNG/TAW), EPSG:5710",
+    heightDatum: FLAT ? "none (level road, assumed)" : UK ? "Ordnance Datum Newlyn (EA LIDAR heights)" : IGN ? "NGF-IGN69 (IGN RGE ALTI heights)" : GSI ? "Tokyo Bay mean sea level (T.P., JGD2011 vertical)" : RLP ? [...new Set(rlpMetas.map((m) => m.heightDatum))].join(", ") + " (DHHN2016 normal heights)" : "Ostend height (DNG/TAW), EPSG:5710",
     localOrigin: { crs: CRS, easting: r2(origin.e), northing: r2(origin.n), height: r2(origin.h) },
     axes: "X east, Y up, Z south (Z = -(northing - origin.northing)); metres",
     roadWidthM: ROAD_W,
@@ -823,7 +893,7 @@ const out = {
     ...(crossingDecks.length ? { crossingDecks: { sections: crossingDecks, note: "cross-section index ranges (inclusive) of bridge decks over the circuit itself: the ground's boundary leaves them out (scripts/bake-terrain.ts)" } } : {}),
     heightSmoothing:
       `Centerline height = bilinear DTM sample, then ${2 * H_SMOOTH + 1}-sample (±${H_SMOOTH * SPACING} m) moving average along distance. ` +
-      "Plan line: OSM nodes resampled at 1 m and smoothed with a ±4 m moving average before resampling at 2 m. " +
+      "Plan line: OSM nodes resampled at 1 m" + (MIN_RADIUS ? `, corners tighter than ${MIN_RADIUS} m radius eased round (${roundedPts} points moved)` : "") + ", smoothed with a ±4 m moving average before resampling at 2 m. " +
       "Shoulder outer edge = raw bilinear DTM.",
     notes: [
       CLOSED
@@ -832,7 +902,9 @@ const out = {
       IGN
         ? `Road width ${ROAD_W} m is an assumption (Monaco's streets are narrower than a permanent circuit); the real width varies along the circuit.`
         : (CFG as { widthNote?: string }).widthNote ?? `Road width ${ROAD_W} m is an assumption (FIA minimum for new permanent circuits); the real width varies along the circuit.`,
-      UK
+      FLAT
+        ? "No terrain model: the road is level (an assumption, not a survey)."
+        : UK
         ? "DTM read from the Environment Agency's 5 km GeoTIFF tile (bilinear between 1 m cell centres); OSM positions reach British National Grid through the 7-parameter Helmert shift (about 2 m)."
         : IGN
         ? "DTM read from IGN's raster WMS as raw 1 m cells in Lambert-93 (bilinear between cell centres)."

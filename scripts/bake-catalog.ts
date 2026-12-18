@@ -30,7 +30,7 @@ const ROSTER: Entry[] = [
   { id: 'madring', source: 'es-2026', name: 'Madring', city: 'Madrid', country: 'Spain', flag: '🇪🇸', round: 14 },
   { id: 'baku', source: 'az-2016', name: 'Baku City Circuit', city: 'Baku', country: 'Azerbaijan', flag: '🇦🇿', round: 15 },
   { id: 'sepang', source: 'my-1999', name: 'Sepang International Circuit', city: 'Sepang', country: 'Malaysia', flag: '🇲🇾', round: 16 },
-  { id: 'marina-bay', source: 'sg-2008', name: 'Marina Bay', city: 'Singapore', country: 'Singapore', flag: '🇸🇬', round: 17 },
+  { id: 'marina-bay', source: 'sg-2008', name: 'Marina Bay', city: 'Singapore', country: 'Singapore', flag: '🇸🇬', round: 17, playable: 'marina-bay' },
   { id: 'austin', source: 'us-2012', name: 'Circuit of the Americas', city: 'Austin', country: 'United States', flag: '🇺🇸', round: 18 },
   { id: 'mexico-city', source: 'mx-1962', name: 'Autódromo Hermanos Rodríguez', city: 'Mexico City', country: 'Mexico', flag: '🇲🇽', round: 19 },
   { id: 'interlagos', source: 'br-1940', name: 'Interlagos', city: 'São Paulo', country: 'Brazil', flag: '🇧🇷', round: 20 },

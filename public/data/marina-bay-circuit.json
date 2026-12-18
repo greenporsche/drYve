@@ -1,0 +1,156 @@
+{
+  "id": "marina-bay",
+  "name": "Marina Bay Street Circuit",
+  "short": "Marina Bay",
+  "turns": [
+    {
+      "n": 1,
+      "name": "",
+      "in": 754,
+      "out": 794
+    },
+    {
+      "n": 2,
+      "name": "",
+      "in": 806,
+      "out": 838
+    },
+    {
+      "n": 3,
+      "name": "",
+      "in": 850,
+      "out": 874
+    },
+    {
+      "n": 4,
+      "name": "",
+      "in": 882,
+      "out": 978
+    },
+    {
+      "n": 5,
+      "name": "Republic Boulevard",
+      "osmName": "Republic Boulevard",
+      "in": 1286,
+      "out": 1386
+    },
+    {
+      "n": 6,
+      "name": "Bras Basah Road",
+      "osmName": "Bras Basah Road",
+      "in": 2134,
+      "out": 2166
+    },
+    {
+      "n": 7,
+      "name": "Nicoll Highway",
+      "osmName": "Nicoll Highway",
+      "in": 2344,
+      "out": 2380
+    },
+    {
+      "n": 8,
+      "name": "Stamford Road",
+      "osmName": "Stamford Road",
+      "in": 2502,
+      "out": 2512
+    },
+    {
+      "n": 9,
+      "name": "Saint Andrew's Road",
+      "osmName": "Saint Andrew's Road",
+      "in": 2532,
+      "out": 2602
+    },
+    {
+      "n": 10,
+      "name": "Connaught Drive",
+      "osmName": "Connaught Drive",
+      "in": 2990,
+      "out": 3022
+    },
+    {
+      "n": 11,
+      "name": "Fullerton Road",
+      "osmName": "Fullerton Road",
+      "in": 3120,
+      "out": 3152
+    },
+    {
+      "n": 12,
+      "name": "Fullerton Road",
+      "osmName": "Fullerton Road",
+      "in": 3158,
+      "out": 3178
+    },
+    {
+      "n": 13,
+      "name": "Fullerton Road",
+      "osmName": "Fullerton Road",
+      "in": 3188,
+      "out": 3216
+    },
+    {
+      "n": 14,
+      "name": "Fullerton Road",
+      "osmName": "Fullerton Road",
+      "in": 3316,
+      "out": 3330
+    },
+    {
+      "n": 15,
+      "name": "Esplanade Drive",
+      "osmName": "Esplanade Drive",
+      "in": 3376,
+      "out": 3416
+    },
+    {
+      "n": 16,
+      "name": "Raffles Avenue",
+      "osmName": "Raffles Avenue",
+      "in": 3920,
+      "out": 3956
+    },
+    {
+      "n": 17,
+      "name": "",
+      "in": 4660,
+      "out": 4708
+    },
+    {
+      "n": 18,
+      "name": "",
+      "in": 4718,
+      "out": 4780
+    },
+    {
+      "n": 19,
+      "name": "",
+      "in": 112,
+      "out": 146
+    },
+    {
+      "n": 20,
+      "name": "",
+      "in": 212,
+      "out": 246
+    }
+  ],
+  "controlLine": 340,
+  "startLine": 476,
+  "sectorLines": [
+    340,
+    1979,
+    3617
+  ],
+  "sectorsEstimated": true,
+  "calloutLead": 150,
+  "roadWidth": 12,
+  "trackLimit": 7.2,
+  "notes": [
+    "Corners found from centerline curvature (20), numbered in race order from the control line and named after the OSM way they sit on where it has a name; not the official FIA turn numbering.",
+    "Control (start/finish) line at station 340 m: OSM node 13826310653 \"Finish Line\" on the pit straight (relation 421263's finish member) (0.1 m from ours). Start line (grid front) at station 476 m: OSM node 4281759834 \"Start Line\" on the pit straight (relation 421263's start member) (1.0 m from ours).",
+    "Sector lines split the lap into approximate thirds (official sector points not sourced).",
+    "Road width 12 m and track limit 7.2 m from the centerline (car centre) are assumptions, as at Spa; the real width varies."
+  ]
+}

@@ -153,11 +153,26 @@ const CFG: Record<string, { name: string; short: string; bacinger: string; osm: 
     // Brünnchen) on this narrow road; 0.75 and below finish a clean lap.
     simTrackingMargin: 0.72,
   },
+  // Marina Bay (PO #852, EM #854). OSM relation 421263 tags a Finish Line and a Start Line node on the
+  // pit straight (way 686335807, in race direction): the control line is the finish, and the start line
+  // a few metres on, as at Silverstone.
+  "marina-bay": {
+    name: "Marina Bay Street Circuit",
+    short: "Marina Bay",
+    bacinger: "sg-2008",
+    osm: "osm-marina-bay-rel.json",
+    roadWidth: 12,
+    trackLimit: 7.2, // half the 12 m road plus 1.2 m, as at the other circuits
+    startFinish: { lonLat: [103.8643543, 1.290463], source: "OSM node 13826310653 \"Finish Line\" on the pit straight (relation 421263's finish member)" },
+    skipNames: ["Marina Bay Street Circuit"],
+    startAt: { lonLat: [103.8642117, 1.2916929], source: "OSM node 4281759834 \"Start Line\" on the pit straight (relation 421263's start member)" },
+  },
 };
 const cfg = CFG[ID];
 if (!cfg) throw new Error(`unknown circuit ${ID}`);
 proj4.defs("EPSG:25832", "+proj=utm +zone=32 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs");
 proj4.defs("EPSG:2154", "+proj=lcc +lat_0=46.5 +lon_0=3 +lat_1=49 +lat_2=44 +x_0=700000 +y_0=6600000 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs");
+proj4.defs("EPSG:3414", "+proj=tmerc +lat_0=1.36666666666667 +lon_0=103.833333333333 +k=1 +x_0=28001.642 +y_0=38744.572 +ellps=WGS84 +units=m +no_defs");
 proj4.defs("EPSG:6674", "+proj=tmerc +lat_0=36 +lon_0=136 +k=0.9999 +x_0=0 +y_0=0 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs");
 
 const lap = JSON.parse(await Bun.file(`public/data/${ID}-lap.json`).text());
@@ -224,7 +239,9 @@ for (let i = corners.length - 1; i >= 0; i--)
 const osm = JSON.parse(await Bun.file(`data/raw/${cfg.osm}`).text());
 // GP-Strecke and Anbindung ways name the whole road, not a corner; the Nordschleife's section names
 // (one of them Steilstrecke) are all corner or section names, so none is skipped there.
-const named = osm.elements.filter((e: any) => e.type === "way" && e.tags?.name && (cfg.sectionNames ? e.tags.name !== "Nürburgring Nordschleife" : !/anbindung|strecke/i.test(e.tags.name)));
+// Pit lane ways don't name a corner either, nor any name the circuit lists in skipNames (Marina Bay's
+// raceway sections are named after the whole circuit).
+const named = osm.elements.filter((e: any) => e.type === "way" && e.tags?.name && e.tags.raceway !== "pitlane" && !(cfg.skipNames ?? []).includes(e.tags.name) && (cfg.sectionNames ? e.tags.name !== "Nürburgring Nordschleife" : !/anbindung|strecke/i.test(e.tags.name)));
 function nameAt(st: number): string {
   const k = dist.findIndex((d) => d >= st);
   const x = pts[k * 3], z = pts[k * 3 + 2];
