@@ -495,21 +495,18 @@ const halfW: [number, number][] = plan.map((_, k) => {
 // 70% of the local centreline radius, the same rule that keeps the inside shoulder from folding (the
 // ladders across a hairpin's apex all converge on its inner kerb, so a photo reading there overstates
 // the half-width). Geometric limit, not a tuning.
-// insideCap (Marina Bay): no photo knots, but OSM's street corners are so sharp that even the nominal
-// half-width folds on the inside; there the cap may narrow the road below nominal.
-const INSIDE_CAP = !!(CFG as { insideCap?: boolean }).insideCap;
 let widthCapped = 0;
-if (KNOTS || INSIDE_CAP) for (let k = 0; k < N; k++) {
+if (KNOTS) for (let k = 0; k < N; k++) {
   const a = right[nb(k - 3, N)], b = right[nb(k + 3, N)];
   const turn = Math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]); // + = left turn
   const radius = Math.abs(turn) > 1e-6 ? (SPACING * 6) / Math.abs(turn) : Infinity, side = turn > 0 ? 0 : 1;
-  if (halfW[k][side] > 0.7 * radius) (halfW[k][side] = KNOTS ? Math.max(ROAD_W / 2, 0.7 * radius) : 0.7 * radius), widthCapped++;
+  if (halfW[k][side] > 0.7 * radius) (halfW[k][side] = Math.max(ROAD_W / 2, 0.7 * radius)), widthCapped++;
 }
 // Smooth the corrected stretch (+-3 sections, ~6 m) so a capped edge has no kinks.
-if (KNOTS || INSIDE_CAP) {
+if (KNOTS) {
   const raw = halfW.map((w) => [...w]);
   for (let k = 0; k < N; k++) {
-    if (KNOTS && (planDist[k] <= KNOTS[0][0] || planDist[k] >= KNOTS[KNOTS.length - 1][0])) continue;
+    if (planDist[k] <= KNOTS[0][0] || planDist[k] >= KNOTS[KNOTS.length - 1][0]) continue;
     for (const side of [0, 1]) {
       let sum = 0;
       for (let j = -3; j <= 3; j++) sum += raw[nb(k + j, N)][side];
