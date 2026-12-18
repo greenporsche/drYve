@@ -37,7 +37,7 @@ html.catalog body { color: var(--ink); }
 #catalog .times-open, #catalog .modes button, #catalog .times-close, #catalog .times-actions button {
   font: inherit; color: var(--ink); background: none; border: 1px solid var(--ghost); border-radius: 999px; cursor: pointer;
 }
-#catalog .times-open { padding: 6px 14px; font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
+#catalog .times-open { padding: 7px 16px; font-size: 16px; font-weight: 800; } /* PO #983: "My Times" as written, larger */
 #catalog .times-open:hover, #catalog .modes button:hover, #catalog .times-close:hover { border-color: var(--muted); }
 #catalog :is(.times-open, .modes button, .times-close):focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 #catalog dialog.times {
@@ -60,6 +60,8 @@ html.catalog body { color: var(--ink); }
 #catalog .times tbody th { font-weight: 700; }
 #catalog .times td { font-variant-numeric: tabular-nums; }
 #catalog .times td.none { color: var(--muted); }
+/* Best lap in purple (PO #981, EM #982: 7.6:1 on the dialog), sectors white, missing times grey. */
+#catalog .times tbody td:first-of-type:not(.none) { color: #d18fff; }
 #catalog .times-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-top: 12px; }
 #catalog .times-note { margin: 0; font-size: 12px; color: var(--muted); }
 #catalog .times-actions { display: flex; gap: 8px; }

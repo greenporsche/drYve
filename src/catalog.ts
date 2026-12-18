@@ -64,7 +64,7 @@ export async function showCatalog() {
       A new circuit opens as each one is finished.</p>
       <div class="bar">
         <p class="count">${open} of ${data.circuits.length} circuits open</p>
-        <button type="button" class="times-open" aria-haspopup="dialog">My times</button>
+        <button type="button" class="times-open" aria-haspopup="dialog">My Times</button>
       </div>
     </header>
     <ul class="grid">${data.circuits.map(card).join('')}</ul>
@@ -85,7 +85,7 @@ function setupTimes(root: HTMLElement, circuits: Circuit[]) {
   dialog.setAttribute('aria-labelledby', 'times-title');
   dialog.innerHTML = `
     <div class="times-head">
-      <h2 id="times-title">My times</h2>
+      <h2 id="times-title">My Times</h2>
       <button type="button" class="times-close" aria-label="Close">×</button>
     </div>
     <div class="modes" role="group" aria-label="Driving mode">
