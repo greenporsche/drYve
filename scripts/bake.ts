@@ -242,6 +242,11 @@ const CONFIGS = {
     roadWidth: 12,
     bacinger: "us-2022",
     officialLength: 5412,
+    // EM #941: out of T16 the lidar's centre samples catch the embankment beside the road (2.14 m at
+    // 2,904 m against 1.49 m three metres left), and the right verge is the bank itself. Centre heights
+    // are interpolated between clean anchors and the right verge held at road height (stations in m
+    // from the lap's first point, as in public/data/miami-lap.json).
+    bankRepairs: [{ centre: [2896, 2912], verge: { side: "right", from: 2870, to: 2920 }, source: "EM #941: centre 2,898-2,910 m reads up to 0.65 m above the road 3 m to its left; right verge 2,870-2,920 m is the embankment" }],
   },
 };
 type Bank = { name: string; full: [number, number]; taper: [number, number]; profile: number[]; concrete: [number, number]; concreteTo: number };
@@ -693,6 +698,23 @@ if (RLP || GSI || IGN || UK) {
     for (let k = a; k <= b; k++) (hRaw[nb(k, N)] = hRaw[i0] + ((hRaw[i1] - hRaw[i0]) * (k - a + 1)) / span), (onBridge[nb(k, N)] = true);
   }
 }
+// Embankment repairs (Miami, EM #941): where the terrain model's centre samples catch a bank beside the
+// road, interpolate them linearly between the clean anchors, and hold that side's verge at road height
+// so the bank starts beyond it. Stations are plan metres from the first sample.
+type BankRepair = { centre: [number, number]; verge?: { side: "left" | "right"; from: number; to: number }; source: string };
+const BANK_REPAIRS: BankRepair[] = (CFG as { bankRepairs?: BankRepair[] }).bankRepairs ?? [];
+const planAt: number[] = [0];
+for (let k = 1; k < N; k++) planAt.push(planAt[k - 1] + Math.hypot(plan[k][0] - plan[k - 1][0], plan[k][1] - plan[k - 1][1]));
+const sampleAt = (m: number) => { let k = 0; while (k < N - 1 && planAt[k + 1] <= m) k++; return m - planAt[k] > planAt[k + 1] - m ? k + 1 : k; };
+const bankRuns: [number, number][] = [];
+const bankFixed = plan.map(() => false);
+const levelVerge = [plan.map(() => false), plan.map(() => false)]; // [left, right]
+for (const r of BANK_REPAIRS) {
+  const i0 = sampleAt(r.centre[0]), i1 = sampleAt(r.centre[1]);
+  for (let k = i0 + 1; k < i1; k++) (hRaw[k] = hRaw[i0] + ((hRaw[i1] - hRaw[i0]) * (k - i0)) / (i1 - i0)), (bankFixed[k] = true);
+  bankRuns.push([i0 + 1, i1 - 1]);
+  if (r.verge) for (let k = sampleAt(r.verge.from); k <= sampleAt(r.verge.to); k++) levelVerge[r.verge.side === "left" ? 0 : 1][k] = true;
+}
 // Centerline height smoothing, half-window in samples: +-4 m, or wider where the terrain model is
 // noisy along the road (Monaco: IGN's 1 m model in a dense city carries kerb and building-edge steps).
 const H_SMOOTH: number = (CFG as { heightSmoothing?: number }).heightSmoothing ?? 2;
@@ -709,13 +731,13 @@ if (RLP || GSI || IGN || UK) {
 }
 // Every repaired sample (raw terrain-model height vs the interpolated deck estimate), for review.
 const repairs: { kind: string; from: number; to: number; samples: { station: number; raw: number; repaired: number }[]; maxCorrectionM: number }[] = [];
-for (const [kind, runs] of [["bridge (OSM bridge=yes)", bridgeRuns], ["tunnel (OSM tunnel=yes; estimated between the portals)", tunnelRuns], ["pit (unmarked structure)", dipRuns]] as const)
+for (const [kind, runs] of [["bridge (OSM bridge=yes)", bridgeRuns], ["tunnel (OSM tunnel=yes; estimated between the portals)", tunnelRuns], ["pit (unmarked structure)", dipRuns], ["bank (the terrain model's centre samples caught the embankment beside the road; interpolated between clean anchors)", bankRuns]] as const)
   for (const [a, b] of runs) {
     const samples = [];
     for (let k = a; k <= b; k++) { const i = nb(k, N); if (hRaw[i] !== hSource[i]) samples.push({ station: 0, raw: Math.round(hSource[i] * 100) / 100, repaired: Math.round(hRaw[i] * 100) / 100, i }); }
     repairs.push({ kind, from: a, to: b, samples: samples as any, maxCorrectionM: Math.round(Math.max(0, ...samples.map((x: any) => Math.abs(x.repaired - x.raw))) * 100) / 100 });
   }
-const changedOutside = hRaw.filter((v, i) => v !== hSource[i] && !onBridge[i]).length; // must be 0
+const changedOutside = hRaw.filter((v, i) => v !== hSource[i] && !onBridge[i] && !bankFixed[i]).length; // must be 0
 
 // ---------- local frame & geometry ----------
 const origin = { e: plan[0][0], n: plan[0][1], h: hRaw[0] };
@@ -731,10 +753,10 @@ const groundAt = (p: P, k: number) => { const v = dtm(p); return Number.isFinite
 const LEVEL_SHOULDERS = !!(CFG as { levelShoulders?: boolean }).levelShoulders;
 for (let k = 0; k < N; k++) {
   // On a bridge the shoulders are the deck too (the ground below would be a drop).
-  positions.push(...local(shoulderPts[k][0], onBridge[k] || LEVEL_SHOULDERS ? h[k] : groundAt(shoulderPts[k][0], k)));
+  positions.push(...local(shoulderPts[k][0], onBridge[k] || LEVEL_SHOULDERS || levelVerge[0][k] ? h[k] : groundAt(shoulderPts[k][0], k)));
   const [wl, wr] = halfW[k];
   for (const off of [-wl, -wl / 2, 0, wr / 2, wr]) positions.push(...local(offsetPt(k, off), h[k]));
-  positions.push(...local(shoulderPts[k][1], onBridge[k] || LEVEL_SHOULDERS ? h[k] : groundAt(shoulderPts[k][1], k)));
+  positions.push(...local(shoulderPts[k][1], onBridge[k] || LEVEL_SHOULDERS || levelVerge[1][k] ? h[k] : groundAt(shoulderPts[k][1], k)));
 }
 
 // Quad between column c and c+1 of sections k and k+1. Columns increase to the right of travel.
@@ -952,6 +974,7 @@ const out = {
         : "No bridge decks on this route.",
       ...(tunnelRuns.length ? [`Tunnel (OSM tunnel=yes; the terrain model is the ground above): road and floor height estimated linearly between the ground at the two portals, at stations ${tunnelRuns.map(([a, b]) => `${Math.round(distance[nb(a, N)])}-${Math.round(distance[nb(b, N)])} m`).join(", ")}.`] : []),
       ...(crossingExtended.length ? [`Where the circuit crosses itself, the deck is extended (by ${crossingExtended.map((m) => `${m} m`).join(", ")} in all) until its shoulder edges are ${CROSS_CLEAR} m outside the road below, so the ground under it belongs to the lower road.`] : []),
+      ...BANK_REPAIRS.map((r) => `Embankment repair (${r.source}): centre heights interpolated linearly between ${r.centre[0]} and ${r.centre[1]} m${r.verge ? `; ${r.verge.side} verge held at road height from ${r.verge.from} to ${r.verge.to} m, so the bank starts beyond it` : ""}.`),
       ...(dipRuns.length ? [`Unmarked structures (the DGM removes bridges also where the road below carries the tag): road profile pits more than ${DIP_M} m below the chord over up to ${DIP_SPAN * 2 * SPACING} m bridged linearly, deck and shoulders, at stations ${dipRuns.map(([a, b]) => `${Math.round(distance[nb(a, N)])}-${Math.round(distance[nb(b, N)])} m`).join(", ")}.`] : []),
       ...(LEVEL_SHOULDERS ? ["Shoulders level with the road edge (a street circuit's pavement up to the barriers), not the terrain model's ground; the terrain meets them at their outer edge."] : []),
       ...(seaEdges && !LEVEL_SHOULDERS ? [`${seaEdges} shoulder edge points have no terrain-model value (over the sea): they take the road's height.`] : []),
