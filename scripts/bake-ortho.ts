@@ -9,7 +9,8 @@ import proj4 from "proj4";
 import jpeg from "jpeg-js";
 import { gsiTiles, tileXY, GSI_PHOTO_URL, GSI_LICENCE } from "./lib/gsi";
 import { ignGetMap, IGN_WMS, IGN_PHOTO_LAYER, IGN_LICENCE } from "./lib/ign";
-import { ukSatellite, S2_SCENE, S2_DATE, S2_TCI, S2_CATALOGUE, S2_LICENCE, S2_ATTRIBUTION } from "./lib/uk";
+import { s2Satellite, s2Urls, S2_SCENES, S2_LICENCE } from "./lib/s2";
+import "./lib/uk"; // defines EPSG:27700 (British National Grid, Silverstone) for proj4
 
 const CAMPAIGN = "ORTHO_2023_ETE"; // SPW orthophotos, summer 2023 (full foliage, close to race season)
 const SERVICE = `https://geoservices.wallonie.be/arcgis/rest/services/IMAGERIE/${CAMPAIGN}/MapServer`;
@@ -38,6 +39,11 @@ const IGN = terrain.meta.sourceCrs === "EPSG:2154";
 // Silverstone: Copernicus Sentinel-2 true colour (no open UK aerial survey covers it), resampled from
 // UTM 30N onto the EPSG:27700 grid at its own 10 m (EM #757), bilinear.
 const UK = terrain.meta.sourceCrs === "EPSG:27700";
+// Marina Bay: Sentinel-2 the same way, from UTM 48N onto SVY21 (EPSG:3414), at 10 m (EM #864).
+const SG = terrain.meta.sourceCrs === "EPSG:3414";
+proj4.defs("EPSG:3414", "+proj=tmerc +lat_0=1.36666666666667 +lon_0=103.833333333333 +k=1 +x_0=28001.642 +y_0=38744.572 +ellps=WGS84 +units=m +no_defs");
+const S2 = UK || SG ? S2_SCENES[CIRCUIT] : null;
+if ((UK || SG) && !S2) throw new Error(`no Sentinel-2 scene listed for ${CIRCUIT} in scripts/lib/s2.ts`);
 const o = terrain.meta.localOrigin;
 const p: number[] = terrain.positions;
 let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
@@ -46,7 +52,7 @@ for (let i = 0; i < p.length; i += 3) {
   minZ = Math.min(minZ, p[i + 2]); maxZ = Math.max(maxZ, p[i + 2]);
 }
 // Square pixels: the longer side gets MAX_SIDE.
-const pixel = UK ? 10 : Math.max(maxX - minX, maxZ - minZ) / MAX_SIDE;
+const pixel = S2 ? 10 : Math.max(maxX - minX, maxZ - minZ) / MAX_SIDE;
 const width = Math.round((maxX - minX) / pixel), height = Math.round((maxZ - minZ) / pixel);
 // Local Z points south: northing = origin.northing - z. The image's top row is the north edge (min Z).
 const bbox = [o.easting + minX, o.northing - maxZ, o.easting + maxX, o.northing - minZ];
@@ -57,9 +63,9 @@ console.log(`exporting ${width}x${height} px at ${pixel.toFixed(3)} m/px`);
 mkdirSync("public/data", { recursive: true });
 const GSI_Z = 18;
 let gsiRange = "";
-let ukSat: Awaited<ReturnType<typeof ukSatellite>> | null = null;
-if (UK) {
-  ukSat = await ukSatellite(bbox[0], bbox[1], bbox[2], bbox[3]);
+let ukSat: Awaited<ReturnType<typeof s2Satellite>> | null = null;
+if (S2) {
+  ukSat = await s2Satellite(S2, terrain.meta.sourceCrs, bbox[0], bbox[1], bbox[2], bbox[3]);
   const rgba = new Uint8Array(width * height * 4);
   for (let r = 0; r < height; r++) for (let c = 0; c < width; c++) {
     const e = bbox[0] + (c + 0.5) * pixel, n = bbox[3] - (r + 0.5) * pixel;
@@ -140,18 +146,18 @@ if (RLP) {
       rlpTiles.push({ name, created, edition: xml.match(/<gmd:editionDate>\s*<gco:Date>([^<]+)/)?.[1] ?? null });
     }
 }
-const source = UK
+const source = S2
   ? {
-      name: `Copernicus Sentinel-2 L2A true colour (TCI), scene ${S2_SCENE}`,
-      service: S2_TCI,
-      catalogue: S2_CATALOGUE,
-      campaignAcquisition: S2_DATE,
+      name: `Copernicus Sentinel-2 L2A true colour (TCI), scene ${S2.id}`,
+      service: s2Urls(S2).tci,
+      catalogue: s2Urls(S2).catalogue,
+      campaignAcquisition: S2.date,
       nativeResolutionM: 10,
       licence: S2_LICENCE,
-      attribution: S2_ATTRIBUTION,
+      attribution: s2Urls(S2).attribution,
       cloudCheck: { sclCells: ukSat!.sclCells, cloudOrShadowCells: ukSat!.cloudShadowCells, sclClasses: ukSat!.sclClasses },
-      crs: "EPSG:27700",
-      bbox27700: bbox.map((v) => +v.toFixed(2)),
+      crs: terrain.meta.sourceCrs,
+      ...(UK ? { bbox27700: bbox.map((v) => +v.toFixed(2)) } : { bbox: bbox.map((v) => +v.toFixed(2)) }),
     }
   : IGN
   ? {

@@ -46,6 +46,11 @@ const RLP = CRS === "EPSG:25832"; // Rhineland-Palatinate: DOM1 - DGM1 from 1 km
 const GSI = CRS === "EPSG:6674"; // Japan: GSI DEM5A ground only (scripts/lib/gsi.ts)
 const IGN = CRS === "EPSG:2154"; // Monaco: IGN RGE ALTI ground and its surface model (scripts/lib/ign.ts)
 const UK = CRS === "EPSG:27700"; // Silverstone: Environment Agency LIDAR Composite DTM and first-return DSM (scripts/lib/uk.ts)
+// Marina Bay (SVY21): no open terrain or surface model, so the ground is level (as the lap and terrain
+// bakes made it) and there are no trees; buildings take OSM's measured `height` where it is tagged,
+// else estimates (3 m per building:levels, else 6 m), counted and labelled as such (EM #864).
+const FLAT = CRS === "EPSG:3414";
+proj4.defs("EPSG:3414", "+proj=tmerc +lat_0=1.36666666666667 +lon_0=103.833333333333 +k=1 +x_0=28001.642 +y_0=38744.572 +ellps=WGS84 +units=m +no_defs");
 let ukTiles: string[] = [];
 const o = terrain.meta.localOrigin;
 const cl: number[] = lap.centerline.points;
@@ -167,7 +172,7 @@ else {
   }
   await Bun.write(osmPath, JSON.stringify(osm));
 }
-type Building = { ring: [number, number][]; levels?: number; kind: string };
+type Building = { ring: [number, number][]; levels?: number; tagged?: number; kind: string };
 const footprints: Building[] = [];
 const droppedRings: [number, number][][] = []; // over or beside the road: no building, and no trees on its roof
 let dropped = 0;
@@ -183,7 +188,9 @@ for (const el of osm.elements ?? []) {
     continue;
   }
   const lv = parseFloat(el.tags?.["building:levels"]);
-  footprints.push({ ring: ring.slice(0, -1), levels: Number.isFinite(lv) ? lv : undefined, kind: el.tags?.building ?? "yes" });
+  // OSM `height` in metres ("45", "45 m"); only Marina Bay reads it (the other circuits have LiDAR).
+  const ht = FLAT && /^\s*[\d.]+\s*(m)?\s*$/.test(el.tags?.height ?? "") ? parseFloat(el.tags.height) : NaN;
+  footprints.push({ ring: ring.slice(0, -1), levels: Number.isFinite(lv) ? lv : undefined, ...(Number.isFinite(ht) && ht > 0 ? { tagged: ht } : {}), kind: el.tags?.building ?? "yes" });
 }
 console.log(`${footprints.length} OSM building footprints (${dropped} on or over the road dropped)`);
 function distToRing(ring: [number, number][], x: number, z: number) {
@@ -254,6 +261,10 @@ if (IGN) {
   };
   treeHeight = (x, z) => (greyShare(x, z) > 0.5 ? NaN : chm.sample(x + o.easting, o.northing - z));
   chmMeta = { url: chm.url, window: chm.window };
+} else if (FLAT) {
+  ground = () => -o.height;
+  standing = () => NaN;
+  treeHeight = () => NaN;
 } else if (RLP) {
   const box = [o.easting + minX - 2, o.northing - maxZ - 2, o.easting + maxX + 2, o.northing - minZ + 2] as const;
   const dgm = await rlpRaster("dgm1", ...box), dom = await rlpRaster("dom1", ...box);
@@ -267,11 +278,19 @@ if (IGN) {
 
 // ---------- assemble ----------
 const r1 = (v: number) => Math.round(v * 10) / 10;
+const heightFrom = { tagged: 0, levels: 0, default: 0 };
 const buildings = footprints.map((b) => {
+  // A measured OSM height (Marina Bay) is used as tagged, past the 60 m cap that guards the LiDAR medians.
+  if (b.tagged != null) {
+    heightFrom.tagged++;
+    const base = Math.min(...b.ring.map(([x, z]) => ground(x, z)).filter(Number.isFinite));
+    return { ring: b.ring.flatMap(([x, z]) => [r1(x), r1(z)]), base: r1(base), height: r1(Math.max(2.5, b.tagged)), kind: b.kind };
+  }
   const hs = samplesOf(b).map(([x, z]) => standing(x, z)).filter((h) => Number.isFinite(h) && h > 1).sort((a, c) => a - c);
+  if (!hs.length) heightFrom[b.levels ? "levels" : "default"]++;
   const height = hs.length ? hs[Math.floor(hs.length / 2)] : b.levels ? b.levels * 3 : 6;
   const base = Math.min(...b.ring.map(([x, z]) => ground(x, z)).filter(Number.isFinite));
-  return { ring: b.ring.flatMap(([x, z]) => [r1(x), r1(z)]), base: r1(base), height: r1(Math.min(60, Math.max(2.5, height))), kind: b.kind };
+  return { ring: b.ring.flatMap(([x, z]) => [r1(x), r1(z)]), base: r1(base), height: r1(Math.min(60, Math.max(2.5, height))), kind: b.kind, ...(FLAT ? { estimated: true } : {}) };
 }).filter((b) => Number.isFinite(b.base));
 const trees: number[] = [];
 for (const [x, z] of grid) {
@@ -281,14 +300,17 @@ for (const [x, z] of grid) {
   if (GSI && [...footprints.map((b) => b.ring), ...droppedRings, ...NO_TREE_RINGS].some((r) => inside(r, x, z) || distToRing(r, x, z) < TREE_CLEAR)) continue;
   trees.push(x, r1(y), z, r1(h));
 }
-console.log(`${trees.length / 4} trees, ${buildings.length} buildings`);
+console.log(`${trees.length / 4} trees, ${buildings.length} buildings`, FLAT ? heightFrom : "");
 
 await Bun.write(
   `public/data/${CIRCUIT}-scenery.json`,
   JSON.stringify({
     meta: {
       localOrigin: o,
-      sources: UK ? {
+      sources: FLAT ? {
+        heights: "building heights from OSM height tags where mapped, elsewhere estimated (3 m per floor, else 6 m), on level ground (assumed)",
+        footprints: "© OpenStreetMap contributors (ODbL), building ways",
+      } : UK ? {
         heights: `Environment Agency National LIDAR Programme first-return DSM ${UK_DSM_YEAR} minus LIDAR Composite DTM ${UK_YEAR}, 1 m (${UK_LICENCE}): ${UK_CATALOGUE} tiles ${ukTiles.join(", ")}`,
         footprints: "© OpenStreetMap contributors (ODbL), building ways",
       } : IGN ? {
@@ -310,7 +332,11 @@ await Bun.write(
         mnt: MNT,
         footprints: "© OpenStreetMap contributors (ODbL), building ways via Overpass",
       },
-      notes: GSI ? [
+      notes: FLAT ? [
+        `Buildings: OSM footprints. Height from the OSM height tag on ${heightFrom.tagged}; estimated on the rest (marked estimated: true): ${heightFrom.levels} at 3 m per building:levels, ${heightFrom.default} at the 6 m default, those capped at 60 m. Base = the level ground (no open terrain model is used for Singapore). Footprints within ${ROAD_CLEAR} m of the centreline (bridges, roofs over the road) are dropped.`,
+        "Trees: none (no open surface or canopy model is used for Singapore).",
+        "Visual only; nothing here is collided with.",
+      ] : GSI ? [
         `Trees: ${STEP} m grid points ${ROAD_CLEAR}-${RANGE} m from the lap centreline with ${MIN_TREE}-${MAX_TREE} m estimated canopy height (Meta/WRI CHMv2, from satellite imagery; GSI has no open surface model), outside building footprints and dropped road-side footprints, not where the GSI photo shows roof or pavement over half the cell (the canopy map's imagery is from 2016), and at least ${TREE_CLEAR} m from every footprint and from the hand-drawn building south of the Hairpin (not in OSM), so the renderer's 3.5 m nudge keeps trunks out of buildings.`,
         `Buildings: OSM footprints; height = 3 m per building:levels, else 6 m; base = lowest DEM5A ground under the corners. Footprints within ${ROAD_CLEAR} m of the centreline (bridges, roofs over the road) are dropped.`,
         "Visual only; nothing here is collided with.",

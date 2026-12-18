@@ -1,0 +1,46 @@
+{
+  "image": "/data/marina-bay-ortho.jpg",
+  "width": 205,
+  "height": 152,
+  "metresPerPixel": 10,
+  "source": {
+    "name": "Copernicus Sentinel-2 L2A true colour (TCI), scene S2C_48NUG_20260822_0_L2A",
+    "service": "https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/48/N/UG/2026/8/S2C_48NUG_20260822_0_L2A/TCI.tif",
+    "catalogue": "https://earth-search.aws.element84.com/v1/collections/sentinel-2-l2a/items/S2C_48NUG_20260822_0_L2A",
+    "campaignAcquisition": "2026-08-22",
+    "nativeResolutionM": 10,
+    "licence": "Copernicus Sentinel data legal notice (free, full and open)",
+    "attribution": "Aerial photo: contains modified Copernicus Sentinel data 2026 (Sentinel-2 L2A, 2026-08-22)",
+    "cloudCheck": {
+      "sclCells": 8008,
+      "cloudOrShadowCells": 0,
+      "sclClasses": {
+        "2": 116,
+        "4": 540,
+        "5": 5012,
+        "6": 2309,
+        "7": 31
+      }
+    },
+    "crs": "EPSG:3414",
+    "bbox": [
+      29715.56,
+      29583.6,
+      31765.56,
+      31103.6
+    ]
+  },
+  "localOrigin": {
+    "crs": "EPSG:3414",
+    "easting": 31285.56,
+    "northing": 30123.6,
+    "height": 0
+  },
+  "bounds": {
+    "minX": -1570,
+    "maxX": 480,
+    "minZ": -980,
+    "maxZ": 540
+  },
+  "uv": "u = (x - minX) / (maxX - minX); v = 1 - (z - minZ) / (maxZ - minZ)"
+}
