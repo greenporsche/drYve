@@ -440,6 +440,20 @@ const EDGE_WIDE: Record<string, ["left" | "right", number, number, number, strin
   // about 6-10 m beyond the asphalt, behind a grass verge.
   nordschleife: [["right", 6120, 6300, 7.5, "wide grass verge on the right, rail 6-10 m out (photo)"]],
 };
+// Photo-traced stretches (PO #838, EM #841): where the real rail leaves the road and runs along a tree
+// line, so no offset from the edge describes it. The traced points [x, z] (local frame, in the
+// direction of travel) replace the generated rail between the generated points nearest each end.
+const EDGE_TRACED: Record<string, { side: "left" | "right"; note: string; pts: [number, number][] }[]> = {
+  nordschleife: [
+    {
+      side: "right",
+      // DOP20 2023 at 0.25 m/px: the rail along the edge of the trees, behind the grass inside the
+      // second Adenauer Forst bend; up to 30.6 m beyond the asphalt (5,379 m).
+      note: "Adenauer Forst 5,321-5,499 m traced from the aerial photo along the tree line, behind the grass inside the turn (PO #838)",
+      pts: [[-1304.3, -3236.3], [-1304, -3255.1], [-1303.4, -3273.8], [-1300.9, -3291.3], [-1297.2, -3302.6], [-1290.9, -3312.6], [-1284.7, -3322.6], [-1278.4, -3330.1], [-1272.2, -3336.3], [-1264.7, -3343.8], [-1257.2, -3350.1], [-1249.7, -3356.3]],
+    },
+  ],
+};
 // Confirmed at-grade openings: [side, station (m), width (m), what it is]. Every OSM road that joins the
 // track at grade (it shares a node with the track), not on a bridge, each seen on the DOP20 photo: the
 // circuit's marshal and emergency access roads and lanes (gated openings in the real rail), the
@@ -567,6 +581,21 @@ async function edgeRails(mapped: Source[]): Promise<Source[]> {
     };
     for (let j = 0; j <= N; j++) { const k = (start + j) % N; if (open[side][k]) flush(); else run.push(k); }
     flush();
+  }
+  // 5. Photo-traced stretches replace the generated rail between the generated points nearest their ends.
+  for (const t of EDGE_TRACED[ID] ?? []) {
+    const near = (g: number[][], q: [number, number]) => g.reduce((b, p, i) => (Math.hypot(p[0] - q[0], p[1] - q[1]) < Math.hypot(g[b][0] - q[0], g[b][1] - q[1]) ? i : b), 0);
+    const d = (g: number[][], i: number, q: [number, number]) => Math.hypot(g[i][0] - q[0], g[i][1] - q[1]);
+    const line = out.find((l) => l.note.startsWith(`edge rail ${t.side} `) && d(l.g, near(l.g, t.pts[0]), t.pts[0]) < 15 && d(l.g, near(l.g, t.pts.at(-1)!), t.pts.at(-1)!) < 15);
+    if (!line) throw new Error(`traced stretch "${t.note}": no ${t.side} rail passes within 15 m of both ends`);
+    const a = near(line.g, t.pts[0]), b = near(line.g, t.pts.at(-1)!);
+    if (b <= a) throw new Error(`traced stretch "${t.note}": its ends are in the wrong order`);
+    // Join a few generated points (about 6 m) back from each end, so the rail turns onto the trace in
+    // one diagonal instead of hooking past its first point.
+    const JOIN = 3;
+    line.g = [...line.g.slice(0, Math.max(0, a - JOIN)), ...t.pts, ...line.g.slice(Math.min(line.g.length, b + 1 + JOIN))];
+    line.note += `; ${t.note}`;
+    console.log(`traced: ${t.side} rail points ${a}-${b} replaced by ${t.pts.length} traced points`);
   }
   // Report: coverage as built, the estimated share, and candidate openings for the photo check.
   const est = [0, 1].map((s) => estimated[s].reduce((a, b) => a + b, 0) / N);
