@@ -56,7 +56,9 @@ export class RacingLineGuide {
   private along: Float32Array; // distance of each chevron along the line, m
   private c = new THREE.Color();
 
-  constructor(x: Float32Array, y: Float32Array, z: Float32Array) {
+  // surface: the road's height under a point near line sample i on a banked stretch, null elsewhere
+  // (src/raceline.ts bankedRoadY). Where it answers, each vertex sits at the road plus LIFT.
+  constructor(x: Float32Array, y: Float32Array, z: Float32Array, private surface?: (i: number, x: number, z: number) => number | null) {
     this.n = x.length;
     this.count = Math.floor(this.n / EVERY);
     this.along = new Float32Array(this.count);
@@ -68,7 +70,8 @@ export class RacingLineGuide {
 
   // Lay the chevrons along a line (called when the level, and so the planned line, changes). Each one
   // sits in the plane of the road at its sample: forward follows the line's 3D direction (so it lies
-  // on slopes), across is level (the road has no camber).
+  // on slopes), across is level (the road has no camber), except on a bank, where every vertex is set
+  // on the road's own surface (EM #842).
   setLine(x: Float32Array, y: Float32Array, z: Float32Array) {
     const n = this.n;
     const f = new THREE.Vector3(), l = new THREE.Vector3(), p = new THREE.Vector3(), v = new THREE.Vector3();
@@ -85,6 +88,8 @@ export class RacingLineGuide {
       for (let k = 0; k < VERTS; k++) {
         const [al, across] = corners[k % 3];
         v.copy(p).addScaledVector(f, al - (k >= 3 ? BAND : 0)).addScaledVector(l, across);
+        const sy = this.surface?.(i, v.x, v.z);
+        if (sy != null) v.y = sy + LIFT;
         arr.set([v.x, v.y, v.z], (c * VERTS + k) * 3);
       }
     }

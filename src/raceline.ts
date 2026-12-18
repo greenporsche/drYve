@@ -112,9 +112,7 @@ function normals(track: Track) {
 // Read from the baked road columns ([left shoulder, 5 road columns, right shoulder]; + right of travel).
 function bankLift(track: Track, i: number, n: number) {
   const p = track.positions, c3 = (i * 7 + 3) * 3, y0 = p[c3 + 1];
-  let flat = true;
-  for (let c = 1; c <= 5 && flat; c++) flat = p[(i * 7 + c) * 3 + 1] === y0;
-  if (flat) return 0;
+  if (flatSection(track, i)) return 0;
   const cx = p[c3], cz = p[c3 + 2];
   // Lateral position of each road column (+ left), from the left edge (column 1) to the right (5).
   const lat: number[] = [], dy: number[] = [];
@@ -128,6 +126,37 @@ function bankLift(track: Track, i: number, n: number) {
   if (n <= lat[4]) return dy[4];
   for (let c = 1; c < 5; c++) if (n >= lat[c]) return dy[c] + ((dy[c - 1] - dy[c]) * (n - lat[c])) / (lat[c - 1] - lat[c] || 1);
   return 0;
+}
+
+// Whether section i's five road columns are all at the centre's height (every section but the banks).
+function flatSection(track: Track, i: number) {
+  const p = track.positions, y0 = p[(i * 7 + 3) * 3 + 1];
+  for (let c = 1; c <= 5; c++) if (p[(i * 7 + c) * 3 + 1] !== y0) return false;
+  return true;
+}
+
+// The road's height under (x, z) on a banked stretch, near section `hint` (EM #842: the guide's chevrons
+// lie on the bank, not level across it). Interpolated along the lap between the two sections either
+// side, each at the point's own lateral offset. null where both sections are flat: callers keep their
+// own height there.
+export function bankedRoadY(track: Track, hint: number, x: number, z: number): number | null {
+  const p = track.positions, N = track.centerline.distance.length;
+  const wrap = (i: number) => ((i % N) + N) % N;
+  const cx = (i: number) => p[(wrap(i) * 7 + 3) * 3], cz = (i: number) => p[(wrap(i) * 7 + 3) * 3 + 2];
+  let k = wrap(hint), best = Infinity;
+  for (let j = hint - 4; j <= hint + 4; j++) { const d = (cx(j) - x) ** 2 + (cz(j) - z) ** 2; if (d < best) (best = d), (k = wrap(j)); }
+  // The segment [k, k+1] (or [k-1, k]) the point lies beside, and how far along it.
+  const tx = cx(k + 1) - cx(k), tz = cz(k + 1) - cz(k), along = (x - cx(k)) * tx + (z - cz(k)) * tz;
+  const a = along >= 0 ? k : wrap(k - 1), b = wrap(a + 1);
+  if (flatSection(track, a) && flatSection(track, b)) return null;
+  const sx = cx(b) - cx(a), sz = cz(b) - cz(a), L2 = sx * sx + sz * sz || 1;
+  const t = Math.min(1, Math.max(0, ((x - cx(a)) * sx + (z - cz(a)) * sz) / L2));
+  const yAt = (i: number) => {
+    const ex = p[(i * 7 + 1) * 3] - cx(i), ez = p[(i * 7 + 1) * 3 + 2] - cz(i), el = Math.hypot(ex, ez) || 1;
+    return p[(i * 7 + 3) * 3 + 1] + bankLift(track, i, ((x - cx(i)) * ex + (z - cz(i)) * ez) / el);
+  };
+  const ya = yAt(a), yb = yAt(b);
+  return ya + (yb - ya) * t;
 }
 
 // A line from lateral offsets n (m, + = left) at each centreline sample: positions, arc length,

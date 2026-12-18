@@ -4,6 +4,7 @@ import { addRoadMarkings, loadTrack } from './surface';
 import { CAR_LIMITS } from './car';
 import { CAR, MODES } from './carconfig';
 import { RacingLineGuide } from './guide';
+import { bankedRoadY } from './raceline';
 import { Minimap } from './minimap';
 import { TURNS, CIRCUITS, CIRCUIT_ID, CIRCUIT_NAME, CIRCUIT_SHORT, SECTOR_LINES, SECTORS_ESTIMATED, asset, loadCircuit, turnMid } from './circuit';
 import { addStartFinish, roadFrame } from './startline';
@@ -198,7 +199,7 @@ async function start() {
   const autopilot = new Autopilot(track, CAR_LIMITS, reference);
   // Racing-line guide on the road: the shared reference line (the same geometry at every level and in
   // both modes, PO #21026), coloured by its planned speeds at the current level's pace.
-  const guide = new RacingLineGuide(autopilot.reference.x, autopilot.reference.y, autopilot.reference.z);
+  const guide = new RacingLineGuide(autopilot.reference.x, autopilot.reference.y, autopilot.reference.z, (i, x, z) => bankedRoadY(track, i, x, z));
   drawn.add(guide.mesh);
   window.addEventListener('keydown', (e) => {
     if (e.code === 'KeyG' && !e.repeat) guide.mesh.visible = !guide.mesh.visible;
