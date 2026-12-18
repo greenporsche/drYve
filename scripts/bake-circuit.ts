@@ -22,7 +22,7 @@ type Guide = { source: string; turns: [string, string][]; numbering?: string };
 type Stations = { source: string; turns: [number, number, number][] }; // [official number, in m, out m]
 // Barriers along the road edges (src/barriers.ts): offset of the inner face outside the road edge, height
 // above it, and stretches where one side stands further out (full offset from+taper to to-taper).
-type Barriers = { offset: number; height: number; widen?: { side: "left" | "right"; from: number; to: number; offset: number; taper: number }[] };
+type Barriers = { offset: number; height: number; widen?: { side: "left" | "right"; from: number; to: number; offset: number; taper: number }[]; gaps?: { side: "left" | "right"; from: number; to: number; note: string }[] };
 const CFG: Record<string, { name: string; short: string; bacinger: string; osm: string; roadWidth: number; trackLimit: number; guide?: Guide; simTrackingMargin?: number; startFinish?: { lonLat: [number, number]; source: string }; startAt?: { lonLat: [number, number]; source: string }; sectionNames?: boolean; skipNames?: string[]; stations?: Stations; sectors?: { lengths: [number, number, number]; source: string }; barriers?: Barriers; pavedShoulders?: boolean }> = {
   "nurburgring-gp": {
     name: "Nürburgring Grand Prix circuit",
@@ -188,6 +188,26 @@ const CFG: Record<string, { name: string; short: string; bacinger: string; osm: 
         [19, 212, 246],
       ],
     },
+    // Street walls both sides (EM #870), placed as at Monaco: inner face 1.4 m outside the road edge,
+    // 1 m high (an assumption; 10 m satellite pixels can't place individual walls). Openings from FIA
+    // Doc 7: the pit lane (page 3) leaves on the left before T18 and rejoins on the left between T2 and
+    // T3, where OSM's pit lane way 100484287 crosses the wall line; the six drive-in refuges of the
+    // emergency exits map (page 4) stand on the outside of T5, T7, T8, T9, T14 and T16, each opened for
+    // 20 m from the corner's entry (the opening's length is an assumption).
+    barriers: {
+      offset: 1.4,
+      height: 1.0,
+      gaps: [
+        { side: "left", from: 4896, to: 130, note: "pit entry" },
+        { side: "left", from: 800, to: 866, note: "pit exit" },
+        { side: "left", from: 1286, to: 1306, note: "T5 refuge" },
+        { side: "right", from: 2134, to: 2154, note: "T7 refuge" },
+        { side: "left", from: 2344, to: 2364, note: "T8 refuge" },
+        { side: "right", from: 2502, to: 2522, note: "T9 refuge" },
+        { side: "left", from: 3920, to: 3940, note: "T14 refuge" },
+        { side: "left", from: 4660, to: 4680, note: "T16 refuge" },
+      ],
+    },
     startAt: { lonLat: [103.8642117, 1.2916929], source: "OSM node 4281759834 \"Start Line\" on the pit straight (relation 421263's start member)" },
   },
 };
@@ -314,7 +334,7 @@ const out = {
     cfg.sectors
       ? `Sector lines at the official sector lengths (${cfg.sectors.lengths.map((m) => `${m} m`).join(", ")}; ${cfg.sectors.source}), scaled to this centerline's ${Math.round(L)} m.`
       : "Sector lines split the lap into approximate thirds (official sector points not sourced).",
-    ...(cfg.barriers ? [`Barriers: both sides of the whole lap, inner face ${cfg.barriers.offset} m outside the road edge and ${cfg.barriers.height} m high (an assumption, not surveyed barrier lines)${cfg.barriers.widen?.length ? `; set further out where the autopilot's line needs the room (${cfg.barriers.widen.map((w) => `${w.side} ${w.offset} m at ${w.from}-${w.to} m`).join(", ")})` : ""}.`] : []),
+    ...(cfg.barriers ? [`Barriers: both sides of the whole lap, inner face ${cfg.barriers.offset} m outside the road edge and ${cfg.barriers.height} m high (an assumption, not surveyed barrier lines)${cfg.barriers.widen?.length ? `; set further out where the autopilot's line needs the room (${cfg.barriers.widen.map((w) => `${w.side} ${w.offset} m at ${w.from}-${w.to} m`).join(", ")})` : ""}${cfg.barriers.gaps?.length ? `; open at ${cfg.barriers.gaps.map((g) => `${g.note} (${g.side}, ${g.from}-${g.to} m)`).join(", ")}, from FIA 2026 Singapore GP Doc 7 (pit lane drawing and emergency exits map; refuge openings 20 m long, assumed)` : ""}.`] : []),
     `Road width ${cfg.roadWidth} m and track limit ${cfg.trackLimit} m from the centerline (car centre) are assumptions, as at Spa; the real width varies.`,
   ],
 };

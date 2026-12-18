@@ -43,7 +43,8 @@ export let TRACK_LIMIT = 7.2; // m from the centerline (car centre) before a lap
 // car's (CarLimits.trackingMargin): a bigger reserve where quick direction changes need it (Suzuka).
 export let SIM_TRACKING_MARGIN: number | undefined;
 // Solid barriers along both road edges, where the circuit has them (Monaco): see src/barriers.ts.
-export interface Barriers { offset: number; height: number; widen?: { side: 'left' | 'right'; from: number; to: number; offset: number; taper: number }[] }
+// gaps: openings with no wall on one side between two stations (from > to runs through the line).
+export interface Barriers { offset: number; height: number; widen?: { side: 'left' | 'right'; from: number; to: number; offset: number; taper: number }[]; gaps?: { side: 'left' | 'right'; from: number; to: number }[] }
 export let BARRIERS: Barriers | null = null;
 // The ribbon's shoulders are street (road grip), not grass, where the circuit says so (Monaco, PO #428).
 export let PAVED_SHOULDERS = false;

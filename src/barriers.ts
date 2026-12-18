@@ -39,6 +39,12 @@ function offsetAt(cfg: Barriers, side: 'left' | 'right', s: number) {
   return off;
 }
 
+// Whether a station lies in one of the side's openings (Marina Bay's pit entry and exit and the FIA's
+// drive-in refuges); a gap whose from > to runs through the line.
+function inGap(cfg: Barriers, side: 'left' | 'right', s: number) {
+  return (cfg.gaps ?? []).some((g) => g.side === side && (g.from <= g.to ? s >= g.from && s <= g.to : s >= g.from || s <= g.to));
+}
+
 // Per section and side (0 left, 1 right): the inner face's foot point at the road edge's height (so the
 // wall runs level with the road, PO #408, EM #410), and the outward unit vector (from the road edge
 // toward that side's shoulder).
@@ -75,8 +81,30 @@ export function addBarriers(drawn: THREE.Object3D, world: RAPIER.World, track: T
   // Drawn: separate vertices per face (flat-shaded faces), outside tunnels only.
   const dPos: number[] = [], dCol: number[] = [], dIdx: number[] = [];
   const FACE = new THREE.Color(0xd2d3cf), TOP = new THREE.Color(0x9b2a2a);
+  const d = track.centerline.distance, L = track.centerline.length ?? 2 * d[n - 1] - d[n - 2];
+  // A segment (k to k+1) is open where its middle station is in a gap on that side.
+  const open = (k: number, i: number) => {
+    const s0 = d[k], s1 = k + 1 < n ? d[k + 1] : L;
+    return inGap(cfg, i ? 'right' : 'left', ((s0 + s1) / 2) % L);
+  };
+  const addQuad = (v: number[][], out: THREE.Vector3, col: THREE.Color) => {
+    const base = cPos.length / 3;
+    for (const p of v) cPos.push(...p);
+    cIdx.push(...tri(base, base + 1, base + 2, out), ...tri(base, base + 2, base + 3, out));
+    const db = dPos.length / 3;
+    for (const p of v) { dPos.push(...p); dCol.push(col.r, col.g, col.b); }
+    const A = new THREE.Vector3(...v[0]), B = new THREE.Vector3(...v[1]), C = new THREE.Vector3(...v[2]);
+    dIdx.push(...(B.sub(A).cross(C.sub(A)).dot(out) >= 0 ? [db, db + 1, db + 2, db, db + 2, db + 3] : [db, db + 2, db + 1, db, db + 3, db + 2]));
+  };
   for (let k = 0; k < n; k++) for (let i = 0; i < 2; i++) {
     const a = corner(k, i), b = corner((k + 1) % n, i), q = line[k][i];
+    if (open(k, i)) {
+      // The wall's end beside an opening: a cap across its section, facing into the opening.
+      const fwd = new THREE.Vector3(b[0][0] - a[0][0], 0, b[0][2] - a[0][2]).normalize();
+      if (!open((k - 1 + n) % n, i)) addQuad(a, fwd, FACE);
+      if (!open((k + 1) % n, i)) addQuad(b, fwd.clone().negate(), FACE);
+      continue;
+    }
     const outward = new THREE.Vector3(q.ox, 0, q.oz);
     // [corner pair, normal direction out of the solid]: inner face (toward the road), top, outer face.
     const faces: [number, number, THREE.Vector3, THREE.Color][] = [[0, 1, outward.clone().negate(), FACE], [1, 2, new THREE.Vector3(0, 1, 0), TOP], [2, 3, outward, FACE]];
