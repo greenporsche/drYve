@@ -74,8 +74,8 @@ const EDGE_LINE = { from: 0.15, to: 0.45 }; // m inward from the road edge
 const KERB_WIDTH = 1.2; // m outward from the road edge, onto the shoulder
 const KERB_BLOCK = 2; // m per red or white block (one cross-section)
 const LIFT = 0.025;
-// Inside a tunnel the paint is unlit in a fixed tone, like the tunnel's road (src/world.ts): the sun's
-// shadow only reaches about 40 m from the car, so lit paint showed a sunlit stretch receding ahead of
+// Inside a tunnel the paint is unlit in a fixed tone, like the tunnel's road (src/world.ts): when the
+// sun's shadow reached only about 40 m from the car, lit paint showed a sunlit stretch receding ahead of
 // it (PO #421, EM #423). The tone is the lit white line as it looks in the tunnel's shade, near the car.
 const TUNNEL_PAINT = new THREE.Color(0xa0a5ad);
 

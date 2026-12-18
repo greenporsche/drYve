@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import RAPIER from '@dimforge/rapier3d-compat';
+import { CSMShadowNode } from 'three/addons/csm/CSMShadowNode.js';
 import { addRoadMarkings, loadTrack } from './surface';
 import { CAR_LIMITS } from './car';
 import { CAR, MODES } from './carconfig';
@@ -69,40 +70,28 @@ async function start() {
   scene.add(new THREE.HemisphereLight(0xdfeaff, 0x4a5a3a, 1.2));
   const sun = new THREE.DirectionalLight(0xffffff, 2.2);
   sun.castShadow = true;
-  sun.shadow.camera.left = sun.shadow.camera.bottom = -40;
-  sun.shadow.camera.right = sun.shadow.camera.top = 40;
+  // Cascaded shadows (PO #900, #906): the view is cut into SHADOW_SPLITS bands from the camera out to
+  // SHADOW_FAR, each with its own 2048 px shadow map fitted to that band, so shadows close to the car
+  // stay sharp (about 3 cm a texel in the first band) while walls and bridges cast them right out to
+  // SHADOW_FAR, fading out over the last band instead of stopping at a line. One fixed 80 m square
+  // round the car used to cut them off about 40 m ahead, a shadow edge receding as the car approached.
+  // The shadow cameras' depth covers the farthest band plus the CSM light margin.
+  const SHADOW_FAR = 300, SHADOW_SPLITS = [25, 70, 150, SHADOW_FAR];
   sun.shadow.mapSize.set(2048, 2048);
-  scene.add(sun, sun.target);
-  // The sun's shadow box follows the car (±40 m). Near a bridge deck over the circuit (Suzuka) it would
-  // clip the deck's shadow, which then grows as the car closes in (PO #469): within 180 m of a deck's
-  // midpoint (in plan) the box centres halfway between the car and the deck and widens to 40 m plus
-  // half their distance, so both stay inside it (EM #472, #473). The sun's direction is unchanged.
-  const SUN_OFFSET = new THREE.Vector3(-60, 120, 40), SHADOW_HALF = 40, DECK_NEAR = 180;
-  const deckMids = (track.meta.crossingDecks?.sections ?? []).map(([a, b]) => {
-    const c = track.centerline.points, m = new THREE.Vector3();
-    for (let k = a; k <= b; k++) m.add(new THREE.Vector3(c[k * 3], c[k * 3 + 1], c[k * 3 + 2]));
-    return m.divideScalar(b - a + 1);
+  sun.shadow.camera.near = 1;
+  sun.shadow.camera.far = 1200;
+  const csm = new CSMShadowNode(sun, {
+    cascades: SHADOW_SPLITS.length, maxFar: SHADOW_FAR, mode: 'custom', lightMargin: 200,
+    customSplitsCallback: (_n: number, _near: number, far: number, breaks: number[]) => breaks.push(...SHADOW_SPLITS.map((d) => Math.min(1, d / far))),
   });
-  const shadowCentre = new THREE.Vector3();
-  let shadowHalf = SHADOW_HALF;
+  csm.fade = true;
+  sun.shadow.shadowNode = csm;
+  scene.add(sun, sun.target);
+  // The sun keeps one direction; it and its target follow the car only so that direction is defined.
+  const SUN_OFFSET = new THREE.Vector3(-60, 120, 40);
   const aimSun = (carAt: THREE.Vector3) => {
-    let half = SHADOW_HALF;
-    shadowCentre.copy(carAt);
-    for (const d of deckMids) {
-      if (Math.hypot(d.x - carAt.x, d.z - carAt.z) > DECK_NEAR) continue;
-      shadowCentre.copy(carAt).lerp(d, 0.5);
-      half = SHADOW_HALF + carAt.distanceTo(d) / 2;
-      break;
-    }
-    if (half !== shadowHalf) {
-      shadowHalf = half;
-      const cam = sun.shadow.camera;
-      cam.left = cam.bottom = -half;
-      cam.right = cam.top = half;
-      cam.updateProjectionMatrix();
-    }
-    sun.position.copy(shadowCentre).add(SUN_OFFSET);
-    sun.target.position.copy(shadowCentre);
+    sun.position.copy(carAt).add(SUN_OFFSET);
+    sun.target.position.copy(carAt);
   };
 
   // Everything drawn in the world (road, ground, kerbs, paint, grid, supports, guide, car) hangs from
@@ -397,6 +386,7 @@ async function start() {
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
+    if (csm.camera) csm.updateFrustums(); // the shadow bands follow the view's new shape
     renderer.setSize(window.innerWidth, window.innerHeight);
   });
 

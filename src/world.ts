@@ -137,9 +137,9 @@ function addDeckUnderside(drawn: THREE.Object3D, track: Track) {
 // A tunnel's inside, drawn only (the ribbon stays the driving surface, and nothing here is collided with):
 // a flat roof TUNNEL_HEIGHT above the road's centre spanning the full ribbon, shoulders included, and walls
 // along both outer edges from the floor up to it. The tunnel is unlit, in fixed shades (the roof, walls
-// and, through tunnelGroups, the ribbon's own faces there): the sun's shadow only reaches about 40 m from
-// the car (src/main.ts), so a sunlit tunnel looked sunny beyond that, a bright patch moving ahead of the
-// car (PO #390, EM #394).
+// and, through tunnelGroups, the ribbon's own faces there): when the sun's shadow reached only about 40 m
+// from the car, a sunlit tunnel looked sunny beyond that, a bright patch moving ahead of the car (PO #390,
+// EM #394). Shadows now reach SHADOW_FAR (src/main.ts) but fade over the last band, so it stays unlit.
 const TUNNEL_HEIGHT = 5.5; // m
 const TUNNEL_ROAD = new THREE.Color(0x2e3034), TUNNEL_SHOULDER = new THREE.Color(0x3b3a37);
 const TUNNEL_WALL = new THREE.Color(0x56534d), TUNNEL_ROOF = new THREE.Color(0x2a2926);
