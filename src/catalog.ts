@@ -64,7 +64,7 @@ export async function showCatalog() {
       A new circuit opens as each one is finished.</p>
       <div class="bar">
         <p class="count">${open} of ${data.circuits.length} circuits open</p>
-        <button type="button" class="times-open" aria-haspopup="dialog">My Times</button>
+        <button type="button" class="times-open" aria-haspopup="dialog">My times</button>
       </div>
     </header>
     <ul class="grid">${data.circuits.map(card).join('')}</ul>

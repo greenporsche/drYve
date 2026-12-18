@@ -37,7 +37,7 @@ html.catalog body { color: var(--ink); }
 #catalog .times-open, #catalog .modes button, #catalog .times-close, #catalog .times-actions button {
   font: inherit; color: var(--ink); background: none; border: 1px solid var(--ghost); border-radius: 999px; cursor: pointer;
 }
-#catalog .times-open { padding: 7px 16px; font-size: 16px; font-weight: 800; } /* PO #983: "My Times" as written, larger */
+#catalog .times-open { padding: 6px 14px; font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
 #catalog .times-open:hover, #catalog .modes button:hover, #catalog .times-close:hover { border-color: var(--muted); }
 #catalog :is(.times-open, .modes button, .times-close):focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 #catalog dialog.times {
@@ -46,7 +46,7 @@ html.catalog body { color: var(--ink); }
 }
 #catalog dialog.times::backdrop { background: rgba(0, 0, 0, 0.6); }
 #catalog .times-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-#catalog .times h2 { margin: 0; font-size: 20px; font-weight: 900; font-style: italic; }
+#catalog .times h2 { margin: 0; font-size: 30px; font-weight: 900; font-style: italic; line-height: 1.1; } /* PO #989: bigger */
 #catalog .times-close { width: 32px; height: 32px; font-size: 20px; line-height: 1; padding: 0; }
 #catalog .modes { display: inline-flex; gap: 6px; margin: 14px 0 12px; }
 #catalog .modes button { padding: 6px 12px; font-size: 13px; font-weight: 700; color: var(--muted); }
