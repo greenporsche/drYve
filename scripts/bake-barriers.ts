@@ -226,6 +226,71 @@ const CFG: Record<string, Way[]> = {
     { id: 359371377, note: "wall 51 m, 5024-5090 m, 29-32.6 m out; LIDAR 96% standing" },
     { id: 359369869, note: "guard_rail 91 m, 5604-5756 m, 26.3-80.2 m out; LIDAR 78% standing" },
   ],
+  // Nordschleife (S10.3, PO #804): OSM barrier=guard_rail/wall/jersey_barrier ways (not fences, which
+  // are the debris fences behind the rails) at least 80% within 60 m of the lap, over 1 m clear of the
+  // road edge and not closed rings, then checked on LVermGeo RLP DOP20 (2023) close-ups at 0.25-0.5 m/px.
+  // Left out: ways with a public or service road between them and the track (367466265 behind the K 73,
+  // a Grand Prix circuit wall; 914472364 and 1182028127 along the B 258 beside Döttinger Höhe;
+  // 1365580976, 1365580974 and 1365578104 along the access road by the Döttinger Höhe roundabout;
+  // 683000018 along the car-park exit lane at Breidscheid; 683151852 by the access gate at
+  // Pflanzgarten; 1391805025, a bridge railing turning down a service lane), and 368451731, a wall along
+  // the access road by the T13 grandstand. Kept although a service road crosses its run-off: 683061800
+  // (a marshals' access lane). Where OSM maps no rail, none is drawn.
+  nordschleife: [
+    { id: 1371163438, note: "guard_rail 277 m, left at 4-20787 m, 6.3-29.5 m out" },
+    { id: 371652187, note: "guard_rail 97 m, left at 130-198 m, 8.3-45.1 m out" },
+    { id: 371750395, note: "wall 83 m, right at 186-254 m, 7.6-35.3 m out" },
+    { id: 371750384, note: "guard_rail 1370 m, right at 254-1640 m, 6.8-17.7 m out" },
+    { id: 682859236, note: "guard_rail 241 m, left at 2081-2322 m, 7.9-8.3 m out" },
+    { id: 472070096, note: "guard_rail 939 m, left at 2318-3254 m, 7.8-16.8 m out" },
+    { id: 371750397, note: "guard_rail 72 m, right at 2902-2974 m, 5.8-11.6 m out" },
+    { id: 682477839, note: "guard_rail 871 m, left at 3254-4096 m, 6.5-18.5 m out" },
+    { id: 472070093, note: "guard_rail 188 m, right at 3691-3875 m, 9.8-12.2 m out" },
+    { id: 682997478, note: "guard_rail 195 m, right at 3883-4114 m, 6.9-18.2 m out" },
+    { id: 682962266, note: "guard_rail 240 m, left at 4102-4345 m, 6.3-9.1 m out" },
+    { id: 682477841, note: "guard_rail 603 m, left at 4345-4953 m, 7.1-10.4 m out" },
+    { id: 682997472, note: "guard_rail 8 m, left at 4943-4951 m, 9.2-14 m out" },
+    { id: 682477842, note: "guard_rail 221 m, left at 4955-5175 m, 7.4-12.4 m out" },
+    { id: 682477843, note: "guard_rail 658 m, left at 5173-5843 m, 6.4-27.3 m out" },
+    { id: 683000021, note: "guard_rail 80 m, right at 6863-6944 m, 6.1-11.6 m out" },
+    { id: 683061815, note: "guard_rail 140 m, right at 6942-7087 m, 6.1-7.8 m out" },
+    { id: 683000020, note: "guard_rail 833 m, right at 7085-7924 m, 6.9-13.5 m out" },
+    { id: 683000019, note: "guard_rail 149 m, right at 7926-8063 m, 8-17.4 m out" },
+    { id: 683289892, note: "wall 81 m, left at 7971-8063 m, 6.7-12.3 m out" },
+    { id: 683061810, note: "guard_rail 18 m, left at 8063-8081 m, 7.7-7.9 m out" },
+    { id: 683289890, note: "guard_rail 18 m, right at 8063-8081 m, 7.8-8 m out" },
+    { id: 683289891, note: "wall 18 m, left at 8063-8081 m, 12.2-12.3 m out" },
+    { id: 683006907, note: "wall 201 m, left at 8081-8275 m, 9.2-13.3 m out" },
+    { id: 683289889, note: "guard_rail 70 m, right at 8081-8147 m, 7.2-8.8 m out" },
+    { id: 683061812, note: "guard_rail 373 m, right at 8185-8570 m, 7.5-14.4 m out" },
+    { id: 683061806, note: "guard_rail 186 m, right at 9148-9334 m, 6.3-7.9 m out" },
+    { id: 683061808, note: "guard_rail 2370 m, right at 9336-11702 m, 6.4-11.9 m out" },
+    { id: 683061803, note: "guard_rail 612 m, left at 10415-11035 m, 6.1-10.1 m out" },
+    { id: 683061802, note: "guard_rail 648 m, left at 11035-11678 m, 5.9-9.2 m out" },
+    { id: 683134846, note: "guard_rail 8 m, left at 11320-11328 m, 5.9-8.8 m out" },
+    { id: 498007796, note: "guard_rail 440 m, left at 11680-12126 m, 6.7-25.6 m out" },
+    { id: 498007797, note: "guard_rail 910 m, left at 12122-13108 m, 6.5-30.6 m out" },
+    { id: 683061800, note: "guard_rail 80 m, right at 12979-13068 m, 7.4-27.5 m out" },
+    { id: 683070417, note: "guard_rail 460 m, right at 13058-13532 m, 6.4-14 m out" },
+    { id: 683071722, note: "guard_rail 321 m, left at 13110-13420 m, 6-14.6 m out" },
+    { id: 683071723, note: "guard_rail 372 m, left at 13418-13787 m, 7-9 m out" },
+    { id: 683071724, note: "guard_rail 1073 m, left at 13787-14855 m, 6.7-18.5 m out" },
+    { id: 683070194, note: "guard_rail 131 m, right at 14439-14583 m, 7.2-10.6 m out" },
+    { id: 683070192, note: "guard_rail 1918 m, right at 14579-16495 m, 5.7-17.7 m out" },
+    { id: 683142408, note: "guard_rail 177 m, left at 14857-15030 m, 7.1-12.3 m out" },
+    { id: 1431800757, note: "guard_rail 8 m, left at 15392-15394 m, 18.5-26.3 m out" },
+    { id: 683151851, note: "guard_rail 156 m, left at 15414-15554 m, 11.2-18.6 m out" },
+    { id: 683151850, note: "guard_rail 551 m, left at 15554-16109 m, 6.7-20.2 m out" },
+    { id: 683156263, note: "guard_rail 664 m, left at 16101-16755 m, 7.1-17.4 m out" },
+    { id: 683070191, note: "guard_rail 1436 m, right at 16499-17926 m, 6.5-12 m out" },
+    { id: 683156262, note: "guard_rail 3784 m, left at 16757-20569 m, 6.2-18.9 m out" },
+    { id: 683289894, note: "guard_rail 28 m, right at 17940-17968 m, 10-10.1 m out" },
+    { id: 683289893, note: "guard_rail 866 m, right at 17968-18832 m, 10-10.6 m out" },
+    { id: 1182037091, note: "guard_rail 173 m, right at 18822-18994 m, 24.9-27.1 m out" },
+    { id: 1182035796, note: "guard_rail 394 m, right at 18832-19226 m, 6.9-14.7 m out" },
+    { id: 683289885, note: "guard_rail 694 m, right at 19434-20124 m, 9.3-10.9 m out" },
+    { id: 683289886, note: "guard_rail 554 m, right at 20118-20695 m, 7.4-22.6 m out" },
+  ],
 };
 // Height of every barrier's top above the road beside it (m).
 const HEIGHT = 1.0; // every kind, like Monaco's walls (PO #491, #501; EM #499)
