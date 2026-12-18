@@ -15,10 +15,15 @@ const ID = process.argv[2] ?? "nurburgring-gp";
 // detected corner can span two official turns, e.g. "8-9"). Checked against the OSM-named corners
 // (Ford-Kurve, Michael-Schumacher-S, the chicane) so the detected order lines up with the guide's.
 type Guide = { source: string; turns: [string, string][]; numbering?: string };
+// `stations`: official turn numbers with their entry and exit stations on this lap's centerline, used
+// in place of curvature detection where the two don't line up one-to-one (Marina Bay: some official
+// turns are gentle bends under the threshold, and some detections are two halves of one turn). Names
+// still come from the OSM way the turn sits on, where it has one.
+type Stations = { source: string; turns: [number, number, number][] }; // [official number, in m, out m]
 // Barriers along the road edges (src/barriers.ts): offset of the inner face outside the road edge, height
 // above it, and stretches where one side stands further out (full offset from+taper to to-taper).
 type Barriers = { offset: number; height: number; widen?: { side: "left" | "right"; from: number; to: number; offset: number; taper: number }[] };
-const CFG: Record<string, { name: string; short: string; bacinger: string; osm: string; roadWidth: number; trackLimit: number; guide?: Guide; simTrackingMargin?: number; startFinish?: { lonLat: [number, number]; source: string }; startAt?: { lonLat: [number, number]; source: string }; sectionNames?: boolean; sectors?: { lengths: [number, number, number]; source: string }; barriers?: Barriers; pavedShoulders?: boolean }> = {
+const CFG: Record<string, { name: string; short: string; bacinger: string; osm: string; roadWidth: number; trackLimit: number; guide?: Guide; simTrackingMargin?: number; startFinish?: { lonLat: [number, number]; source: string }; startAt?: { lonLat: [number, number]; source: string }; sectionNames?: boolean; skipNames?: string[]; stations?: Stations; sectors?: { lengths: [number, number, number]; source: string }; barriers?: Barriers; pavedShoulders?: boolean }> = {
   "nurburgring-gp": {
     name: "Nürburgring Grand Prix circuit",
     short: "Nürburgring GP",
@@ -165,6 +170,24 @@ const CFG: Record<string, { name: string; short: string; bacinger: string; osm: 
     trackLimit: 7.2, // half the 12 m road plus 1.2 m, as at the other circuits
     startFinish: { lonLat: [103.8643543, 1.290463], source: "OSM node 13826310653 \"Finish Line\" on the pit straight (relation 421263's finish member)" },
     skipNames: ["Marina Bay Street Circuit"],
+    // FIA 2026 Singapore GP Doc 7, page 2 (circuit map): 19 numbered corners and sector lengths 1.639 /
+    // 1.782 / 1.506 km (4.927 km). Its cross-references agree with this centerline: the sector 1 line
+    // falls 159 m before T7 (FIA: intermediate 1, 150 m before T7) and the sector 2 line 167 m before
+    // T14 (FIA: intermediate 2, 140 m before T14).
+    sectors: { lengths: [1639, 1782, 1506], source: "FIA 2026 Singapore Grand Prix Doc 7, circuit map (sector lengths)" },
+    // Entry and exit where curvature (heading change over +-16 m) passes about 3 mrad/m, matched to the
+    // map's numbering (EM #863): T2 and T12 are each two detected halves, T4, T6 and T15 are gentle bends
+    // under the detection threshold, T9 includes its short lead-in, and the kink at 3,316-3,330 m
+    // before the T13 hairpin has no number.
+    stations: {
+      source: "FIA 2026 Singapore Grand Prix Doc 7, circuit map (corner numbers)",
+      turns: [
+        [1, 754, 794], [2, 806, 874], [3, 882, 978], [4, 1018, 1082], [5, 1286, 1386], [6, 1746, 1814],
+        [7, 2134, 2166], [8, 2344, 2380], [9, 2502, 2602], [10, 2990, 3022], [11, 3120, 3152], [12, 3158, 3216],
+        [13, 3376, 3416], [14, 3920, 3956], [15, 4150, 4246], [16, 4660, 4708], [17, 4718, 4780], [18, 112, 146],
+        [19, 212, 246],
+      ],
+    },
     startAt: { lonLat: [103.8642117, 1.2916929], source: "OSM node 4281759834 \"Start Line\" on the pit straight (relation 421263's start member)" },
   },
 };
@@ -254,10 +277,15 @@ function nameAt(st: number): string {
 // Race order from the control line.
 corners.sort((a, b) => wrapSt(a.in - CONTROL) - wrapSt(b.in - CONTROL));
 if (cfg.guide && cfg.guide.turns.length !== corners.length) throw new Error(`guide lists ${cfg.guide.turns.length} turns, detected ${corners.length}`);
-const turns = corners.map((c, i) => {
-  const g = cfg.guide?.turns[i];
-  return { n: g ? Number(g[0]) : i + 1, name: g ? g[1] : nameAt(c.mid), osmName: nameAt(c.mid) || undefined, in: Math.round(c.in), out: Math.round(c.out) };
-});
+const turns = cfg.stations
+  ? cfg.stations.turns.map(([n, a, b]) => {
+      const nm = nameAt(wrapSt(a + wrapSt(b - a) / 2));
+      return { n, name: nm, osmName: nm || undefined, in: a, out: b };
+    })
+  : corners.map((c, i) => {
+      const g = cfg.guide?.turns[i];
+      return { n: g ? Number(g[0]) : i + 1, name: g ? g[1] : nameAt(c.mid), osmName: nameAt(c.mid) || undefined, in: Math.round(c.in), out: Math.round(c.out) };
+    });
 
 const out = {
   id: ID,
@@ -275,7 +303,9 @@ const out = {
   ...(cfg.barriers ? { barriers: cfg.barriers } : {}),
   ...(cfg.pavedShoulders ? { pavedShoulders: true } : {}),
   notes: [
-    cfg.guide
+    cfg.stations
+      ? `Corners at fixed stations (${turns.length}), numbered from ${cfg.stations.source}; entry and exit read from this centerline's curvature (listed in scripts/bake-circuit.ts); name = the OSM way the corner sits on, where it has one.`
+      : cfg.guide
       ? cfg.guide.numbering
         ? `Corners found from centerline curvature (${turns.length}); names from ${cfg.guide.source}, matched in race order and ${cfg.guide.numbering}; osmName is the OSM way name where one exists.`
         : `Corners found from centerline curvature (${turns.length}); numbers and names from ${cfg.guide.source} (not an FIA document), matched in race order; osmName is the OSM way name where one exists.`
