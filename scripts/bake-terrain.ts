@@ -16,6 +16,7 @@ import { rlpRaster } from "./lib/rlp";
 import { gsiDem } from "./lib/gsi";
 import { ignDem } from "./lib/ign";
 import { ukRaster } from "./lib/uk";
+import { usgsDem, USGS_TILES } from "./lib/usgs";
 
 // Circuit: `bun scripts/bake-terrain.ts [spa|nurburgring-gp|suzuka]` (Spa by default).
 // Where the circuit crosses itself on a bridge (Suzuka; meta.crossingDecks of the lap), the lower road
@@ -80,6 +81,7 @@ const UK = meta.sourceCrs === "EPSG:27700"; // Environment Agency LIDAR Composit
 // Marina Bay (SVY21): no open terrain model, so the lap bake made a level road (source "flat"); the
 // ground is level with it, labelled as an assumption (EM #864).
 const FLAT = meta.sourceCrs === "EPSG:3414";
+const US = meta.sourceCrs === "EPSG:26917"; // USGS 3DEP 1 m lidar tiles (scripts/lib/usgs.ts)
 let seaPts = 0; // IGN grid points over the sea (no terrain-model value): sea level
 // Cross-sections of decks over the circuit itself (inclusive ranges): not part of the ground's boundary.
 const deck = new Set<number>();
@@ -193,6 +195,14 @@ if (IGN) {
   height = (x, z) => {
     const v = r.sample(x + o.easting, o.northing - z);
     if (!Number.isFinite(v)) throw new Error(`EA DTM has no value at ${(x + o.easting).toFixed(1)}, ${(o.northing - z).toFixed(1)}`);
+    return v - o.height;
+  };
+} else if (US) {
+  const xs = gridPts.map((p) => p[0]), zs = gridPts.map((p) => p[1]);
+  const r = await usgsDem(USGS_TILES[CIRCUIT], o.easting + Math.min(...xs) - 2, o.northing - Math.max(...zs) - 2, o.easting + Math.max(...xs) + 2, o.northing - Math.min(...zs) + 2);
+  height = (x, z) => {
+    const v = r.sample(x + o.easting, o.northing - z);
+    if (!Number.isFinite(v)) throw new Error(`USGS 3DEP has no value at ${(x + o.easting).toFixed(1)}, ${(o.northing - z).toFixed(1)}`);
     return v - o.height;
   };
 } else if (FLAT) {
@@ -378,7 +388,7 @@ for (let t = 0; t < cdtIndexCount; t += 3) {
   const [a, b, c] = [indices[t], indices[t + 1], indices[t + 2]];
   if (insideRibbon((pts2[a][0] + pts2[b][0] + pts2[c][0]) / 3, (pts2[a][1] + pts2[b][1] + pts2[c][1]) / 3)) inside++;
 }
-const note = `Constrained Delaunay terrain: ${tris.length} triangles sharing the ribbon's outer edge vertices (${NL + NR} after cutting ${loopL.folds + loopR.folds} shoulder folds${RLP || GSI || IGN || UK || FLAT ? "" : " at La Source"}${deck.size ? `, less ${deckPts.size} crossing-deck vertices` : ""}); ${inside} kept faces partly under the ribbon (at ${RLP || GSI || IGN || UK || FLAT ? "a" : "the hairpin"} fold; all fully covered faces removed).`;
+const note = `Constrained Delaunay terrain: ${tris.length} triangles sharing the ribbon's outer edge vertices (${NL + NR} after cutting ${loopL.folds + loopR.folds} shoulder folds${RLP || GSI || IGN || UK || US || FLAT ? "" : " at La Source"}${deck.size ? `, less ${deckPts.size} crossing-deck vertices` : ""}); ${inside} kept faces partly under the ribbon (at ${RLP || GSI || IGN || UK || US || FLAT ? "a" : "the hairpin"} fold; all fully covered faces removed).`;
 console.log(note);
 
 await Bun.write(OUT, JSON.stringify({
@@ -399,12 +409,14 @@ await Bun.write(OUT, JSON.stringify({
         ? `Heights: IGN RGE ALTI 1 m cells, bilinear between cell centres, per grid point (ground surface: no trees or buildings); ${seaPts} points over the sea, where the model has no value, at sea level (0 m); ribbon edge vertices keep their baked heights.`
         : GSI
         ? "Heights: GSI DEM5A zoom-15 tiles, bilinear between pixel centres, per grid point (ground surface: no trees or buildings); ribbon edge vertices keep their baked heights."
+        : US
+        ? "Heights: USGS 3DEP 1 m lidar DEM (bare earth: no trees or buildings), bilinear between cell centres, per grid point; ribbon edge vertices keep their baked heights."
         : UK
         ? "Heights: Environment Agency LIDAR Composite DTM 2022 1 m tiles, bilinear between cell centres, per grid point (ground surface: no trees or buildings); ribbon edge vertices keep their baked heights."
         : RLP
         ? "Heights: DGM1 1 m tiles, bilinear between cell centres, per grid point (bare earth: no trees or buildings); ribbon edge vertices keep their baked heights."
         : "Heights: nearest 0.5 m DTM cell per grid point (bare earth: no trees or buildings); ribbon edge vertices keep their baked heights.",
-      `Fold patch: ${RLP || GSI || IGN || UK || FLAT ? "where a narrowed inner shoulder folds over itself" : "at the La Source hairpin the narrowed inner shoulder folds over itself"}; that edge-loop crossing is cut before triangulating, and a 1 m grid patch (${patchTris} triangles) lies under the fold at heights interpolated (inverse distance) from nearby ribbon edge vertices, 0.05 m below them${CLEAR_ROAD ? ", and never less than 0.05 m below the ribbon surface above it" : ""}, so no hole remains.`,
+      `Fold patch: ${RLP || GSI || IGN || UK || US || FLAT ? "where a narrowed inner shoulder folds over itself" : "at the La Source hairpin the narrowed inner shoulder folds over itself"}; that edge-loop crossing is cut before triangulating, and a 1 m grid patch (${patchTris} triangles) lies under the fold at heights interpolated (inverse distance) from nearby ribbon edge vertices, 0.05 m below them${CLEAR_ROAD ? ", and never less than 0.05 m below the ribbon surface above it" : ""}, so no hole remains.`,
       note,
     ],
   },

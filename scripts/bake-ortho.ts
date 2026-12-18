@@ -11,6 +11,7 @@ import { gsiTiles, tileXY, GSI_PHOTO_URL, GSI_LICENCE } from "./lib/gsi";
 import { ignGetMap, IGN_WMS, IGN_PHOTO_LAYER, IGN_LICENCE } from "./lib/ign";
 import { s2Satellite, s2Urls, S2_SCENES, S2_LICENCE } from "./lib/s2";
 import "./lib/uk"; // defines EPSG:27700 (British National Grid, Silverstone) for proj4
+import "./lib/usgs"; // defines EPSG:26917 (NAD83 / UTM 17N, Miami) for proj4
 
 const CAMPAIGN = "ORTHO_2023_ETE"; // SPW orthophotos, summer 2023 (full foliage, close to race season)
 const SERVICE = `https://geoservices.wallonie.be/arcgis/rest/services/IMAGERIE/${CAMPAIGN}/MapServer`;
@@ -42,6 +43,13 @@ const UK = terrain.meta.sourceCrs === "EPSG:27700";
 // Marina Bay: Sentinel-2 the same way, from UTM 48N onto SVY21 (EPSG:3414), at 10 m (EM #864).
 const SG = terrain.meta.sourceCrs === "EPSG:3414";
 proj4.defs("EPSG:3414", "+proj=tmerc +lat_0=1.36666666666667 +lon_0=103.833333333333 +k=1 +x_0=28001.642 +y_0=38744.572 +ellps=WGS84 +units=m +no_defs");
+// Miami: USDA NAIP (0.3 m) through the USDA's ImageServer, exported directly in NAD83 / UTM 17N and
+// locked to one image so a rerun gets the same photo (EM #921).
+const US = terrain.meta.sourceCrs === "EPSG:26917";
+const NAIP_SERVICE = "https://apps.geo.fpac.usda.gov/geo-imagery/rest/services/naip/conus_naip/ImageServer";
+const NAIP: Record<string, { objectId: number; name: string; date: string }> = {
+  miami: { objectId: 23126, name: "m_2508007_nw_17_030_20251117", date: "2025-11-17" },
+};
 const S2 = UK || SG ? S2_SCENES[CIRCUIT] : null;
 if ((UK || SG) && !S2) throw new Error(`no Sentinel-2 scene listed for ${CIRCUIT} in scripts/lib/s2.ts`);
 const o = terrain.meta.localOrigin;
@@ -73,6 +81,14 @@ if (S2) {
     rgba[(r * width + c) * 4 + 3] = 255;
   }
   await Bun.write(OUT_IMG, jpeg.encode({ data: rgba, width, height }, 92).data);
+} else if (US) {
+  const n = NAIP[CIRCUIT];
+  if (!n) throw new Error(`no NAIP image listed for ${CIRCUIT} in scripts/bake-ortho.ts`);
+  const rule = JSON.stringify({ mosaicMethod: "esriMosaicLockRaster", lockRasterIds: [n.objectId] });
+  const u = `${NAIP_SERVICE}/exportImage?bbox=${bbox.join(",")}&bboxSR=26917&imageSR=26917&size=${width},${height}&format=jpg&compressionQuality=85&bandIds=0,1,2&mosaicRule=${encodeURIComponent(rule)}&interpolation=RSP_BilinearInterpolation&f=image`;
+  const res = await fetch(u, { headers: { "User-Agent": "dryve-bake/0.1" } });
+  if (!res.ok || !res.headers.get("content-type")?.includes("image")) throw new Error(`NAIP export failed: ${res.status} ${await res.text()}`);
+  await Bun.write(OUT_IMG, await res.arrayBuffer());
 } else if (IGN) {
   const P = 1024, rgba = new Uint8Array(width * height * 4);
   let pieces = 0;
@@ -158,6 +174,18 @@ const source = S2
       cloudCheck: { sclCells: ukSat!.sclCells, cloudOrShadowCells: ukSat!.cloudShadowCells, sclClasses: ukSat!.sclClasses },
       crs: terrain.meta.sourceCrs,
       ...(UK ? { bbox27700: bbox.map((v) => +v.toFixed(2)) } : { bbox: bbox.map((v) => +v.toFixed(2)) }),
+    }
+  : US
+  ? {
+      name: `USDA NAIP (National Agriculture Imagery Program), image ${NAIP[CIRCUIT].name}`,
+      service: `${NAIP_SERVICE} (exportImage, locked to raster ${NAIP[CIRCUIT].objectId}, bands 1-3)`,
+      catalogue: "https://naip-usdaonline.hub.arcgis.com/",
+      campaignAcquisition: NAIP[CIRCUIT].date,
+      nativeResolutionM: 0.3,
+      licence: "Public domain (USDA Farm Production and Conservation Business Center)",
+      attribution: `Aerial photo: USDA NAIP ${NAIP[CIRCUIT].date.slice(0, 4)}, resampled to ${pixel.toFixed(2)} m`,
+      crs: "EPSG:26917",
+      bbox26917: bbox.map((v) => +v.toFixed(2)),
     }
   : IGN
   ? {

@@ -22,6 +22,7 @@ import { rlpRaster } from "./lib/rlp";
 import { gsiDem } from "./lib/gsi";
 import { ignDem, IGN_WMS, IGN_DEM_LAYER, IGN_DSM_LAYER } from "./lib/ign";
 import { ukRaster, UK_CATALOGUE, UK_LICENCE, UK_YEAR, UK_DSM_YEAR } from "./lib/uk";
+import { usgsDem, USGS_TILES, USGS_ATTRIBUTION } from "./lib/usgs";
 import { chmRaster, CHM_REGISTRY, CHM_LICENCE, CHM_CITATION } from "./lib/chm";
 
 const RANGE = 220, ROAD_CLEAR = 14, STEP = 10; // m
@@ -50,6 +51,9 @@ const UK = CRS === "EPSG:27700"; // Silverstone: Environment Agency LIDAR Compos
 // bakes made it) and there are no trees; buildings take OSM's measured `height` where it is tagged,
 // else estimates (3 m per building:levels, else 6 m), counted and labelled as such (EM #864).
 const FLAT = CRS === "EPSG:3414";
+// Miami: USGS 3DEP bare-earth ground, but no open surface model; trees from CHMv2 as at Suzuka, and
+// buildings from OSM's measured `height` where tagged, else estimates, labelled as such.
+const US = CRS === "EPSG:26917";
 proj4.defs("EPSG:3414", "+proj=tmerc +lat_0=1.36666666666667 +lon_0=103.833333333333 +k=1 +x_0=28001.642 +y_0=38744.572 +ellps=WGS84 +units=m +no_defs");
 let ukTiles: string[] = [];
 const o = terrain.meta.localOrigin;
@@ -103,14 +107,15 @@ let ground = (x: number, z: number) => mnt.cells[keyOf(x, z)] - o.height;
 let standing = (x: number, z: number) => mns.cells[keyOf(x, z)] - mnt.cells[keyOf(x, z)];
 // Tree height at a grid point: the surface model's standing height, except at Suzuka (below).
 let treeHeight = (x: number, z: number) => standing(x, z);
-const CHM_TILE = "1330020320"; // the CHMv2 tile covering Suzuka (EM #772)
+// The CHMv2 tile (zoom-10 quadkey) covering each circuit that uses it: Suzuka (EM #772), Miami.
+const CHM_TILE = ({ suzuka: "1330020320", miami: "0320231033" } as Record<string, string>)[CIRCUIT];
 let chmMeta: { url: string; window: number[] } | null = null;
 // Suzuka: the renderer nudges each tree up to 3.5 m on each axis off its grid point (src/scenery.ts
 // JITTER), so a grid point needs 3.5 * sqrt(2) ~ 5 m from a footprint for the trunk to stay out of it
 // (EM #776). Plus one area drawn by hand from the GSI photo: the large building south of the Hairpin
 // and its forecourt, not in OSM, where CHMv2's 2016 imagery still shows woods.
 const TREE_CLEAR = 5; // m
-const NO_TREE_RINGS: [number, number][][] = [[[-575, 403], [-401, 403], [-401, 560], [-575, 560]]];
+const NO_TREE_RINGS: [number, number][][] = CIRCUIT === "suzuka" ? [[[-575, 403], [-401, 403], [-401, 560], [-575, 560]]] : [];
 
 // ---------- distance to the lap centreline (bucketed) ----------
 const BK = 50;
@@ -144,7 +149,7 @@ const osmPath = CIRCUIT === "spa" ? "data/raw/osm-buildings.json" : `data/raw/os
 let osm: any;
 if (existsSync(osmPath)) osm = JSON.parse(await Bun.file(osmPath).text());
 else {
-  const q = `[out:json][timeout:90];way["building"](${s},${w},${nn},${e});out tags geom;`;
+  const q = `[out:json][timeout:90];(way["building"](${s},${w},${nn},${e});rel["building"](${s},${w},${nn},${e}););out tags geom;`;
   for (const url of OVERPASS) {
     try {
       const r = await fetch(url, { method: "POST", body: "data=" + encodeURIComponent(q) });
@@ -159,26 +164,58 @@ else {
     // Overpass busy: the main OSM API's map call, in tiles under its node limit, rebuilt into the same
     // shape (building ways with tags and node geometry).
     const nodes = new Map<number, { lat: number; lon: number }>(), bways = new Map<number, any>();
+    const ways = new Map<number, number[]>(), brels = new Map<number, any>(); // every way: relation members
     const T = 0.01;
     for (let la = s; la < nn; la += T) for (let lo = w; lo < e; lo += T) {
       const r = await fetch(`https://api.openstreetmap.org/api/0.6/map.json?bbox=${lo},${la},${Math.min(e, lo + T)},${Math.min(nn, la + T)}`, { headers: { "User-Agent": "spa-kinesthetic-map-bake/1.0" } });
       if (!r.ok) throw new Error(`OSM API ${r.status}`);
       for (const el of (await r.json()).elements) {
         if (el.type === "node") nodes.set(el.id, { lat: el.lat, lon: el.lon });
-        else if (el.type === "way" && el.tags?.building) bways.set(el.id, el);
+        else if (el.type === "way") { ways.set(el.id, el.nodes); if (el.tags?.building) bways.set(el.id, el); }
+        else if (el.type === "relation" && el.tags?.building) brels.set(el.id, el);
       }
     }
-    osm = { elements: [...bways.values()].map((wy) => ({ type: "way", id: wy.id, tags: wy.tags, geometry: wy.nodes.map((id: number) => nodes.get(id)).filter(Boolean) })) };
+    const geom = (ids: number[]) => ids.map((id) => nodes.get(id)).filter(Boolean);
+    osm = {
+      elements: [
+        ...[...bways.values()].map((wy) => ({ type: "way", id: wy.id, tags: wy.tags, geometry: geom(wy.nodes) })),
+        ...[...brels.values()].map((r) => ({
+          type: "relation", id: r.id, tags: r.tags,
+          members: r.members.filter((m: any) => m.type === "way" && ways.has(m.ref)).map((m: any) => ({ type: "way", ref: m.ref, role: m.role, geometry: geom(ways.get(m.ref)!) })),
+        })),
+      ],
+    };
   }
   await Bun.write(osmPath, JSON.stringify(osm));
 }
-type Building = { ring: [number, number][]; levels?: number; tagged?: number; kind: string };
+type Building = { ring: [number, number][]; holes?: [number, number][][]; levels?: number; tagged?: number; kind: string; osm?: string };
 const footprints: Building[] = [];
 const droppedRings: [number, number][][] = []; // over or beside the road: no building, and no trees on its roof
 let dropped = 0;
+// Each footprint candidate: a building way, or each closed outer way of a building multipolygon
+// relation (Hard Rock Stadium) with the closed inner ways inside it as holes. Relations whose rings
+// are split over several ways are not joined.
+// Heights derived from published dimensions for buildings OSM gives none (per OSM element), used as tagged.
+const PUBLISHED: Record<string, Record<string, { m: number; source: string }>> = {
+  miami: {
+    // EM #929: spire tips 357 ft above ground, 200 ft above the roof, so the canopy is 157 ft (47.85 m)
+    // above ground; drawn as a flat roof at that height (a simplification of the canopy).
+    r2278785: { m: 47.9, source: "Hard Rock Stadium canopy: 357 ft spire tips less 200 ft spires above the roof = 157 ft (Miami Dolphins, Hard Rock Stadium Modernization, p. 2: https://media.miamidolphins.com/wp-content/uploads/2016/09/Hard-Rock-Stadium-Modernization.pdf)" },
+  },
+};
+type Raw = { el: any; ring: [number, number][]; holes: [number, number][][] };
+const ringOf = (geom: any[]) => geom.map((g: any) => toLocal(g.lon, g.lat)) as [number, number][];
+const closed = (g: any[] | undefined) => !!g && g.length >= 4 && g[0].lat === g.at(-1).lat && g[0].lon === g.at(-1).lon;
+const raws: Raw[] = [];
 for (const el of osm.elements ?? []) {
-  if (el.type !== "way" || !el.geometry || el.geometry.length < 4) continue;
-  const ring = el.geometry.map((g: any) => toLocal(g.lon, g.lat)) as [number, number][];
+  if (el.type === "way" && el.geometry && el.geometry.length >= 4) raws.push({ el, ring: ringOf(el.geometry), holes: [] });
+  else if (el.type === "relation" && el.tags?.type === "multipolygon") {
+    const outers = el.members.filter((m: any) => m.role === "outer" && closed(m.geometry)).map((m: any) => ringOf(m.geometry));
+    const inners = el.members.filter((m: any) => m.role === "inner" && closed(m.geometry)).map((m: any) => ringOf(m.geometry));
+    for (const ring of outers) raws.push({ el, ring, holes: inners.filter((h: [number, number][]) => inside(ring, h[0][0], h[0][1])).map((h: [number, number][]) => h.slice(0, -1)) });
+  }
+}
+for (const { el, ring, holes } of raws) {
   if (ring.every(([x, z]) => x < minX || x > maxX || z < minZ || z > maxZ)) continue;
   // Every 2 m centreline sample: a footbridge over the road can be narrower than 8 m (Silverstone's over
   // the Hamilton Straight at the grid stood in the chase camera's view).
@@ -188,9 +225,10 @@ for (const el of osm.elements ?? []) {
     continue;
   }
   const lv = parseFloat(el.tags?.["building:levels"]);
-  // OSM `height` in metres ("45", "45 m"); only Marina Bay reads it (the other circuits have LiDAR).
-  const ht = FLAT && /^\s*[\d.]+\s*(m)?\s*$/.test(el.tags?.height ?? "") ? parseFloat(el.tags.height) : NaN;
-  footprints.push({ ring: ring.slice(0, -1), levels: Number.isFinite(lv) ? lv : undefined, ...(Number.isFinite(ht) && ht > 0 ? { tagged: ht } : {}), kind: el.tags?.building ?? "yes" });
+  // OSM `height` in metres ("45", "45 m"); only Marina Bay and Miami read it (no surface model there).
+  const pub = PUBLISHED[CIRCUIT]?.[`${el.type[0]}${el.id}`];
+  const ht = pub ? pub.m : (FLAT || US) && /^\s*[\d.]+\s*(m)?\s*$/.test(el.tags?.height ?? "") ? parseFloat(el.tags.height) : NaN;
+  footprints.push({ ring: ring.slice(0, -1), ...(holes.length ? { holes } : {}), osm: `${el.type[0]}${el.id}`, levels: Number.isFinite(lv) ? lv : undefined, ...(Number.isFinite(ht) && ht > 0 ? { tagged: ht } : {}), kind: el.tags?.building ?? "yes" });
 }
 console.log(`${footprints.length} OSM building footprints (${dropped} on or over the road dropped)`);
 function distToRing(ring: [number, number][], x: number, z: number) {
@@ -236,8 +274,10 @@ if (IGN) {
   ground = (x, z) => dtm.sample(x + o.easting, o.northing - z) - o.height;
   standing = (x, z) => dsm.sample(x + o.easting, o.northing - z) - dtm.sample(x + o.easting, o.northing - z);
   ukTiles = [...dtm.tiles, ...dsm.tiles];
-} else if (GSI) {
-  const dem = await gsiDem(CRS, o.easting + minX - 20, o.northing - maxZ - 20, o.easting + maxX + 20, o.northing - minZ + 20);
+} else if (GSI || US) {
+  const dem = US
+    ? await usgsDem(USGS_TILES[CIRCUIT], o.easting + minX - 20, o.northing - maxZ - 20, o.easting + maxX + 20, o.northing - minZ + 20)
+    : await gsiDem(CRS, o.easting + minX - 20, o.northing - maxZ - 20, o.easting + maxX + 20, o.northing - minZ + 20);
   ground = (x, z) => dem.sample(x + o.easting, o.northing - z) - o.height;
   standing = () => NaN; // no surface model: buildings by levels or 6 m
   // Trees from Meta/WRI CHMv2's estimated canopy height above ground (PO #764, EM #772); buildings keep
@@ -284,23 +324,23 @@ const buildings = footprints.map((b) => {
   if (b.tagged != null) {
     heightFrom.tagged++;
     const base = Math.min(...b.ring.map(([x, z]) => ground(x, z)).filter(Number.isFinite));
-    return { ring: b.ring.flatMap(([x, z]) => [r1(x), r1(z)]), base: r1(base), height: r1(Math.max(2.5, b.tagged)), kind: b.kind };
+    return { ring: b.ring.flatMap(([x, z]) => [r1(x), r1(z)]), ...(b.holes ? { holes: b.holes.map((h) => h.flatMap(([x, z]) => [r1(x), r1(z)])) } : {}), base: r1(base), height: r1(Math.max(2.5, b.tagged)), kind: b.kind };
   }
   const hs = samplesOf(b).map(([x, z]) => standing(x, z)).filter((h) => Number.isFinite(h) && h > 1).sort((a, c) => a - c);
   if (!hs.length) heightFrom[b.levels ? "levels" : "default"]++;
   const height = hs.length ? hs[Math.floor(hs.length / 2)] : b.levels ? b.levels * 3 : 6;
   const base = Math.min(...b.ring.map(([x, z]) => ground(x, z)).filter(Number.isFinite));
-  return { ring: b.ring.flatMap(([x, z]) => [r1(x), r1(z)]), base: r1(base), height: r1(Math.min(60, Math.max(2.5, height))), kind: b.kind, ...(FLAT ? { estimated: true } : {}) };
+  return { ring: b.ring.flatMap(([x, z]) => [r1(x), r1(z)]), ...(b.holes ? { holes: b.holes.map((h) => h.flatMap(([x, z]) => [r1(x), r1(z)])) } : {}), base: r1(base), height: r1(Math.min(60, Math.max(2.5, height))), kind: b.kind, ...(FLAT || US ? { estimated: true } : {}) };
 }).filter((b) => Number.isFinite(b.base));
 const trees: number[] = [];
 for (const [x, z] of grid) {
   const h = treeHeight(x, z), y = ground(x, z);
   if (!Number.isFinite(h) || !Number.isFinite(y) || h < MIN_TREE || h > MAX_TREE) continue;
   if (footprints.some((b) => inside(b.ring, x, z)) || droppedRings.some((r) => inside(r, x, z))) continue;
-  if (GSI && [...footprints.map((b) => b.ring), ...droppedRings, ...NO_TREE_RINGS].some((r) => inside(r, x, z) || distToRing(r, x, z) < TREE_CLEAR)) continue;
+  if ((GSI || US) && [...footprints.map((b) => b.ring), ...droppedRings, ...NO_TREE_RINGS].some((r) => inside(r, x, z) || distToRing(r, x, z) < TREE_CLEAR)) continue;
   trees.push(x, r1(y), z, r1(h));
 }
-console.log(`${trees.length / 4} trees, ${buildings.length} buildings`, FLAT ? heightFrom : "");
+console.log(`${trees.length / 4} trees, ${buildings.length} buildings`, FLAT || US ? heightFrom : "");
 
 await Bun.write(
   `public/data/${CIRCUIT}-scenery.json`,
@@ -309,6 +349,10 @@ await Bun.write(
       localOrigin: o,
       sources: FLAT ? {
         heights: "building heights from OSM height tags where mapped, elsewhere estimated (3 m per floor, else 6 m), on level ground (assumed)",
+        footprints: "© OpenStreetMap contributors (ODbL), building ways",
+      } : US ? {
+        heights: `building heights from OSM height tags where mapped, elsewhere estimated (3 m per floor, else 6 m); tree heights estimated by Meta and WRI CHMv2 canopy height map (2026, ${CHM_LICENCE}); ground from ${USGS_ATTRIBUTION} (public domain)`,
+        trees: { dataset: CHM_REGISTRY, citation: CHM_CITATION, licence: CHM_LICENCE, tile: chmMeta!.url, window3857px: chmMeta!.window },
         footprints: "© OpenStreetMap contributors (ODbL), building ways",
       } : UK ? {
         heights: `Environment Agency National LIDAR Programme first-return DSM ${UK_DSM_YEAR} minus LIDAR Composite DTM ${UK_YEAR}, 1 m (${UK_LICENCE}): ${UK_CATALOGUE} tiles ${ukTiles.join(", ")}`,
@@ -335,6 +379,12 @@ await Bun.write(
       notes: FLAT ? [
         `Buildings: OSM footprints. Height from the OSM height tag on ${heightFrom.tagged}; estimated on the rest (marked estimated: true): ${heightFrom.levels} at 3 m per building:levels, ${heightFrom.default} at the 6 m default, those capped at 60 m. Base = the level ground (no open terrain model is used for Singapore). Footprints within ${ROAD_CLEAR} m of the centreline (bridges, roofs over the road) are dropped.`,
         "Trees: none (no open surface or canopy model is used for Singapore).",
+        "Visual only; nothing here is collided with.",
+      ] : US ? [
+        `Trees: ${STEP} m grid points ${ROAD_CLEAR}-${RANGE} m from the lap centreline with ${MIN_TREE}-${MAX_TREE} m estimated canopy height (Meta/WRI CHMv2, from 2016 satellite imagery; the USGS publishes no surface model), outside building footprints and dropped road-side footprints, not where the 2025 NAIP photo shows roof or pavement over half the cell, and at least ${TREE_CLEAR} m from every footprint.`,
+        `Buildings: OSM footprints, ways and multipolygon relations (outer ring with its inner rings as holes). Height from the OSM height tag, or from published dimensions where OSM has none, on ${heightFrom.tagged}; estimated on the rest (marked estimated: true): ${heightFrom.levels} at 3 m per building:levels, ${heightFrom.default} at the 6 m default, those capped at 60 m.`,
+        ...Object.values(PUBLISHED[CIRCUIT] ?? {}).map((p) => `Published height: ${p.m} m, ${p.source}.`),
+        `Base = lowest USGS 3DEP ground under the corners. Footprints within ${ROAD_CLEAR} m of the centreline (bridges, roofs over the road) are dropped.`,
         "Visual only; nothing here is collided with.",
       ] : GSI ? [
         `Trees: ${STEP} m grid points ${ROAD_CLEAR}-${RANGE} m from the lap centreline with ${MIN_TREE}-${MAX_TREE} m estimated canopy height (Meta/WRI CHMv2, from satellite imagery; GSI has no open surface model), outside building footprints and dropped road-side footprints, not where the GSI photo shows roof or pavement over half the cell (the canopy map's imagery is from 2016), and at least ${TREE_CLEAR} m from every footprint and from the hand-drawn building south of the Hairpin (not in OSM), so the renderer's 3.5 m nudge keeps trunks out of buildings.`,

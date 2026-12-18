@@ -7,7 +7,7 @@ import * as THREE from 'three/webgpu';
 export interface SceneryData {
   meta: { sources: Record<string, string> };
   trees: number[]; // [x, groundY, z, height] per tree
-  buildings: { ring: number[]; base: number; height: number; kind: string }[];
+  buildings: { ring: number[]; holes?: number[][]; base: number; height: number; kind: string }[];
 }
 
 const JITTER = 3.5; // m: trees sit on a 10 m grid; nudge each off it so forests don't look planted
@@ -64,6 +64,8 @@ export function buildTrees(data: SceneryData) {
 }
 
 // Buildings: walls extruded from each footprint from its base to base + height, plus a flat roof.
+// A footprint may have holes (an open stadium bowl): their walls are extruded too and the roof spans
+// only the ring between.
 export function buildBuildings(data: SceneryData) {
   const pos: number[] = [], col: number[] = [];
   const wall = new THREE.Color(), roof = new THREE.Color();
@@ -78,13 +80,21 @@ export function buildBuildings(data: SceneryData) {
     const push = (x: number, y: number, z: number, c: THREE.Color) => (pos.push(x, y, z), col.push(c.r, c.g, c.b));
     // Footprint coordinates are (x, z); counter-clockwise in (x, z) means clockwise seen from above
     // (+Y up, Z south), so wind the wall quads accordingly to face outward.
-    for (let i = 0; i < ring.length; i++) {
-      const a = ring[i], c = ring[(i + 1) % ring.length];
-      push(a.x, y0, a.y, wall); push(a.x, y1, a.y, wall); push(c.x, y0, c.y, wall);
-      push(c.x, y0, c.y, wall); push(a.x, y1, a.y, wall); push(c.x, y1, c.y, wall);
-    }
-    for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(ring, [])) {
-      push(ring[i].x, y1, ring[i].y, roof); push(ring[k].x, y1, ring[k].y, roof); push(ring[j].x, y1, ring[j].y, roof);
+    const holes = (b.holes ?? []).map((h) => {
+      const hr: THREE.Vector2[] = [];
+      for (let i = 0; i < h.length; i += 2) hr.push(new THREE.Vector2(h[i], h[i + 1]));
+      if (!THREE.ShapeUtils.isClockWise(hr)) hr.reverse();
+      return hr;
+    }).filter((h) => h.length >= 3);
+    for (const r of [ring, ...holes])
+      for (let i = 0; i < r.length; i++) {
+        const a = r[i], c = r[(i + 1) % r.length];
+        push(a.x, y0, a.y, wall); push(a.x, y1, a.y, wall); push(c.x, y0, c.y, wall);
+        push(c.x, y0, c.y, wall); push(a.x, y1, a.y, wall); push(c.x, y1, c.y, wall);
+      }
+    const all = [ring, ...holes].flat(); // triangulateShape indexes the contour, then each hole in turn
+    for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(ring, holes)) {
+      push(all[i].x, y1, all[i].y, roof); push(all[k].x, y1, all[k].y, roof); push(all[j].x, y1, all[j].y, roof);
     }
   });
   const geo = new THREE.BufferGeometry();

@@ -1,0 +1,35 @@
+{
+  "image": "/data/miami-ortho.jpg",
+  "width": 4096,
+  "height": 2329,
+  "metresPerPixel": 0.5151,
+  "source": {
+    "name": "USDA NAIP (National Agriculture Imagery Program), image m_2508007_nw_17_030_20251117",
+    "service": "https://apps.geo.fpac.usda.gov/geo-imagery/rest/services/naip/conus_naip/ImageServer (exportImage, locked to raster 23126, bands 1-3)",
+    "catalogue": "https://naip-usdaonline.hub.arcgis.com/",
+    "campaignAcquisition": "2025-11-17",
+    "nativeResolutionM": 0.3,
+    "licence": "Public domain (USDA Farm Production and Conservation Business Center)",
+    "attribution": "Aerial photo: USDA NAIP 2025, resampled to 0.52 m",
+    "crs": "EPSG:26917",
+    "bbox26917": [
+      575305.76,
+      2870639.88,
+      577415.76,
+      2871839.88
+    ]
+  },
+  "localOrigin": {
+    "crs": "EPSG:26917",
+    "easting": 576375.76,
+    "northing": 2871009.88,
+    "height": 2.69
+  },
+  "bounds": {
+    "minX": -1070,
+    "maxX": 1040,
+    "minZ": -830,
+    "maxZ": 370
+  },
+  "uv": "u = (x - minX) / (maxX - minX); v = 1 - (z - minZ) / (maxZ - minZ)"
+}
