@@ -278,6 +278,13 @@ async function start() {
   const originH = track.meta.localOrigin.height;
 
   const speedEl = document.getElementById('speed')!;
+  // Speed in the player's units (PO #845): mph where the browser's region drives in miles per hour
+  // (the US and its territories, the UK, Liberia), km/h everywhere else.
+  const MPH_REGIONS = new Set(['US', 'PR', 'GU', 'VI', 'AS', 'MP', 'GB', 'LR']);
+  const region = (() => { try { return new Intl.Locale(navigator.language).maximize().region; } catch { return undefined; } })();
+  const mph = !!region && MPH_REGIONS.has(region);
+  const SPEED_FACTOR = mph ? 2.2369363 : 3.6; // from m/s
+  document.getElementById('speed-unit')!.textContent = mph ? 'MPH' : 'KM/H';
   // ABS light (S1.26, PO #21345/#21348, EM #21349): Accessible has ABS, shown idle, and lit while any
   // braked wheel is held by it (the car's absActive, at any physics step this frame, held 100 ms so a
   // brief intervention is seen); Simulation has none and says so.
@@ -683,7 +690,7 @@ async function start() {
     const altitude = originH + trueY - 0.6;
     // Timing advanced once per frame, above, from the physics pose; the drawn (blended) pose is
     // for drawing only, so it can never move the tracker back across a line.
-    speedEl.textContent = String(Math.round(Math.abs(car.speed) * 3.6));
+    speedEl.textContent = String(Math.round(Math.abs(car.speed) * SPEED_FACTOR));
     if (CAR.abs) {
       const absState = now < absUntil ? 'active' : 'idle';
       if (absEl.dataset.state !== absState) absEl.dataset.state = absState;
