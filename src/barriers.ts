@@ -26,6 +26,8 @@ export const CHASSIS_GROUPS = groups(G_CHASSIS, G_ROAD);
 export const PAD_GROUPS = groups(G_PAD, G_WALL);
 export const WHEEL_RAY_GROUPS = groups(G_ROAD, G_ROAD);
 const WALL_GROUPS = groups(G_WALL, G_PAD);
+// Every wall's top is red, the street-wall look Monaco started (PO #880).
+const WALL_TOP = 0x9b2a2a;
 
 // Offset of one side's inner face outside the road edge at a station: the base offset, raised to a
 // widened stretch's offset between from + taper and to - taper and eased (cosine) over the tapers.
@@ -80,7 +82,7 @@ export function addBarriers(drawn: THREE.Object3D, world: RAPIER.World, track: T
   };
   // Drawn: separate vertices per face (flat-shaded faces), outside tunnels only.
   const dPos: number[] = [], dCol: number[] = [], dIdx: number[] = [];
-  const FACE = new THREE.Color(0xd2d3cf), TOP = new THREE.Color(0x9b2a2a);
+  const FACE = new THREE.Color(0xd2d3cf), TOP = new THREE.Color(WALL_TOP);
   const d = track.centerline.distance, L = track.centerline.length ?? 2 * d[n - 1] - d[n - 2];
   // A segment (k to k+1) is open where its middle station is in a gap on that side.
   const open = (k: number, i: number) => {
@@ -146,7 +148,7 @@ const OUT_MIN = 0.5, OUT_MAX = 2; // m
 const topOf = (q: number[], h: number) => Math.min(Math.max(q[3] + h, q[1] + OUT_MIN), q[1] + OUT_MAX);
 export function addBarrierLines(drawn: THREE.Object3D, world: RAPIER.World, lines: BarrierLine[]) {
   const cPos: number[] = [], cIdx: number[] = [], dPos: number[] = [], dCol: number[] = [], dIdx: number[] = [];
-  const FACE = new THREE.Color(0xb9bcbf), TOP = new THREE.Color(0x8d9094); // galvanised steel / concrete grey
+  const FACE = new THREE.Color(0xb9bcbf), TOP = new THREE.Color(WALL_TOP); // galvanised steel / concrete grey faces
   const quad = (q: number[][], out: THREE.Vector3, col: THREE.Color) => {
     const A = new THREE.Vector3(...q[0]), B = new THREE.Vector3(...q[1]), C = new THREE.Vector3(...q[2]);
     const order = B.sub(A).cross(C.sub(A)).dot(out) >= 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
