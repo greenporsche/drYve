@@ -34,7 +34,7 @@ html.catalog body { color: var(--ink); }
 #catalog .card.open:hover svg, #catalog .card.open:focus-visible svg { filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.35)); }
 #catalog .card.open:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 /* My times (F14): one button beside the count opens a table of this browser's bests. */
-#catalog .times-open, #catalog .modes button, #catalog .times-close {
+#catalog .times-open, #catalog .modes button, #catalog .times-close, #catalog .times-actions button {
   font: inherit; color: var(--ink); background: none; border: 1px solid var(--ghost); border-radius: 999px; cursor: pointer;
 }
 #catalog .times-open { padding: 6px 14px; font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
@@ -60,7 +60,13 @@ html.catalog body { color: var(--ink); }
 #catalog .times tbody th { font-weight: 700; }
 #catalog .times td { font-variant-numeric: tabular-nums; }
 #catalog .times td.none { color: var(--muted); }
-#catalog .times-note { margin: 12px 0 0; font-size: 12px; color: var(--muted); }
+#catalog .times-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-top: 12px; }
+#catalog .times-note { margin: 0; font-size: 12px; color: var(--muted); }
+#catalog .times-actions { display: flex; gap: 8px; }
+#catalog .times-actions button { padding: 6px 14px; font-size: 13px; font-weight: 700; }
+#catalog .times-actions button:hover { border-color: var(--muted); }
+#catalog .times-actions button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+#catalog .times-status { margin: 8px 0 0; min-height: 1.4em; font-size: 13px; }
 #catalog footer { margin-top: 56px; font-size: 12px; line-height: 1.6; color: var(--muted); }
 #catalog footer p { margin: 0; }
 @media (prefers-reduced-motion: no-preference) { #catalog .card svg { transition: filter 120ms ease-out; } }
