@@ -100,6 +100,12 @@ let standing = (x: number, z: number) => mns.cells[keyOf(x, z)] - mnt.cells[keyO
 let treeHeight = (x: number, z: number) => standing(x, z);
 const CHM_TILE = "1330020320"; // the CHMv2 tile covering Suzuka (EM #772)
 let chmMeta: { url: string; window: number[] } | null = null;
+// Suzuka: the renderer nudges each tree up to 3.5 m on each axis off its grid point (src/scenery.ts
+// JITTER), so a grid point needs 3.5 * sqrt(2) ~ 5 m from a footprint for the trunk to stay out of it
+// (EM #776). Plus one area drawn by hand from the GSI photo: the large building south of the Hairpin
+// and its forecourt, not in OSM, where CHMv2's 2016 imagery still shows woods.
+const TREE_CLEAR = 5; // m
+const NO_TREE_RINGS: [number, number][][] = [[[-575, 403], [-401, 403], [-401, 560], [-575, 560]]];
 
 // ---------- distance to the lap centreline (bucketed) ----------
 const BK = 50;
@@ -180,6 +186,15 @@ for (const el of osm.elements ?? []) {
   footprints.push({ ring: ring.slice(0, -1), levels: Number.isFinite(lv) ? lv : undefined, kind: el.tags?.building ?? "yes" });
 }
 console.log(`${footprints.length} OSM building footprints (${dropped} on or over the road dropped)`);
+function distToRing(ring: [number, number][], x: number, z: number) {
+  let best = Infinity;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [ax, az] = ring[j], dx = ring[i][0] - ax, dz = ring[i][1] - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+    best = Math.min(best, Math.hypot(x - ax - t * dx, z - az - t * dz));
+  }
+  return best;
+}
 function inside(ring: [number, number][], x: number, z: number) {
   let c = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
@@ -263,6 +278,7 @@ for (const [x, z] of grid) {
   const h = treeHeight(x, z), y = ground(x, z);
   if (!Number.isFinite(h) || !Number.isFinite(y) || h < MIN_TREE || h > MAX_TREE) continue;
   if (footprints.some((b) => inside(b.ring, x, z)) || droppedRings.some((r) => inside(r, x, z))) continue;
+  if (GSI && [...footprints.map((b) => b.ring), ...droppedRings, ...NO_TREE_RINGS].some((r) => inside(r, x, z) || distToRing(r, x, z) < TREE_CLEAR)) continue;
   trees.push(x, r1(y), z, r1(h));
 }
 console.log(`${trees.length / 4} trees, ${buildings.length} buildings`);
@@ -295,7 +311,7 @@ await Bun.write(
         footprints: "© OpenStreetMap contributors (ODbL), building ways via Overpass",
       },
       notes: GSI ? [
-        `Trees: ${STEP} m grid points ${ROAD_CLEAR}-${RANGE} m from the lap centreline with ${MIN_TREE}-${MAX_TREE} m estimated canopy height (Meta/WRI CHMv2, from satellite imagery; GSI has no open surface model), outside building footprints and dropped road-side footprints, and not where the GSI photo shows roof or pavement over half the cell (the canopy map's imagery is from 2016).`,
+        `Trees: ${STEP} m grid points ${ROAD_CLEAR}-${RANGE} m from the lap centreline with ${MIN_TREE}-${MAX_TREE} m estimated canopy height (Meta/WRI CHMv2, from satellite imagery; GSI has no open surface model), outside building footprints and dropped road-side footprints, not where the GSI photo shows roof or pavement over half the cell (the canopy map's imagery is from 2016), and at least ${TREE_CLEAR} m from every footprint and from the hand-drawn building south of the Hairpin (not in OSM), so the renderer's 3.5 m nudge keeps trunks out of buildings.`,
         `Buildings: OSM footprints; height = 3 m per building:levels, else 6 m; base = lowest DEM5A ground under the corners. Footprints within ${ROAD_CLEAR} m of the centreline (bridges, roofs over the road) are dropped.`,
         "Visual only; nothing here is collided with.",
       ] : [
