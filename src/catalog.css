@@ -12,7 +12,8 @@ html.catalog body { color: var(--ink); }
 #catalog header { margin-bottom: 36px; }
 #catalog h1 { margin: 0; font-size: clamp(40px, 8vw, 72px); font-weight: 900; font-style: italic; letter-spacing: -0.02em; line-height: 1; }
 #catalog header p { max-width: 38em; margin: 14px 0 0; font-size: 16px; line-height: 1.5; color: var(--muted); }
-#catalog header .count { margin-top: 10px; font-size: 13px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink); }
+#catalog header .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 10px; }
+#catalog header .count { margin: 0; font-size: 13px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink); }
 #catalog .grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 36px 28px; }
 #catalog .card { display: flex; flex-direction: column; gap: 4px; color: inherit; text-decoration: none; border-radius: 6px; padding: 8px; margin: -8px; }
 #catalog .card svg { width: 100%; aspect-ratio: 1; margin-bottom: 10px; }
@@ -32,6 +33,34 @@ html.catalog body { color: var(--ink); }
 #catalog .card.open .status::after { content: ' →'; }
 #catalog .card.open:hover svg, #catalog .card.open:focus-visible svg { filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.35)); }
 #catalog .card.open:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+/* My times (F14): one button beside the count opens a table of this browser's bests. */
+#catalog .times-open, #catalog .modes button, #catalog .times-close {
+  font: inherit; color: var(--ink); background: none; border: 1px solid var(--ghost); border-radius: 999px; cursor: pointer;
+}
+#catalog .times-open { padding: 6px 14px; font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
+#catalog .times-open:hover, #catalog .modes button:hover, #catalog .times-close:hover { border-color: var(--muted); }
+#catalog :is(.times-open, .modes button, .times-close):focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+#catalog dialog.times {
+  width: min(640px, calc(100vw - 24px)); max-height: calc(100dvh - 48px); box-sizing: border-box; padding: 20px 20px 16px;
+  color: var(--ink); background: #151923; border: 1px solid var(--ghost); border-radius: 10px;
+}
+#catalog dialog.times::backdrop { background: rgba(0, 0, 0, 0.6); }
+#catalog .times-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#catalog .times h2 { margin: 0; font-size: 20px; font-weight: 900; font-style: italic; }
+#catalog .times-close { width: 32px; height: 32px; font-size: 20px; line-height: 1; padding: 0; }
+#catalog .modes { display: inline-flex; gap: 6px; margin: 14px 0 12px; }
+#catalog .modes button { padding: 6px 12px; font-size: 13px; font-weight: 700; color: var(--muted); }
+#catalog .modes button[aria-pressed="true"] { color: var(--bg); background: var(--ink); border-color: var(--ink); }
+#catalog .times-scroll { overflow-x: auto; }
+#catalog .times table { width: 100%; border-collapse: collapse; font-size: 14px; }
+#catalog .times th, #catalog .times td { padding: 8px 6px; text-align: right; border-bottom: 1px solid rgba(255, 255, 255, 0.1); white-space: nowrap; }
+#catalog .times thead th { font-size: 11px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+#catalog .times thead th.sec { color: var(--sec); }
+#catalog .times th:first-child { text-align: left; white-space: normal; }
+#catalog .times tbody th { font-weight: 700; }
+#catalog .times td { font-variant-numeric: tabular-nums; }
+#catalog .times td.none { color: var(--muted); }
+#catalog .times-note { margin: 12px 0 0; font-size: 12px; color: var(--muted); }
 #catalog footer { margin-top: 56px; font-size: 12px; line-height: 1.6; color: var(--muted); }
 #catalog footer p { margin: 0; }
 @media (prefers-reduced-motion: no-preference) { #catalog .card svg { transition: filter 120ms ease-out; } }
@@ -41,4 +70,8 @@ html.catalog body { color: var(--ink); }
   #catalog .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 16px; }
   #catalog .name { font-size: 13px; }
   #catalog .where, #catalog .status { font-size: 11px; }
+  #catalog dialog.times { padding: 16px 12px 12px; }
+  #catalog .times table { font-size: 11px; }
+  #catalog .times th, #catalog .times td { padding: 7px 2px; }
+  #catalog .times th:first-child { padding-right: 6px; }
 }
