@@ -1,0 +1,137 @@
+{
+  "image": "/data/nordschleife-ortho.jpg",
+  "width": 4096,
+  "height": 3305,
+  "metresPerPixel": 1.6431,
+  "source": {
+    "name": "LVermGeo RLP Digitale Orthophotos DOP20 (WMS rp_dop20)",
+    "service": "https://geo4.service24.rlp.de/wms/rp_dop20.fcgi",
+    "catalogue": "https://www.geoportal.rlp.de/mapbender/php/mod_showMetadata.php?id=3398&languageCode=de&layout=tabs&resource=wms",
+    "tiles": [
+      {
+        "name": "dop20rgb_32_350_5576_2_rp_2023",
+        "created": "2023-09-07",
+        "edition": "2023"
+      },
+      {
+        "name": "dop20rgb_32_350_5578_2_rp_2023",
+        "created": "2023-09-07",
+        "edition": "2023"
+      },
+      {
+        "name": "dop20rgb_32_350_5580_2_rp_2023",
+        "created": "2023-09-07",
+        "edition": "2023"
+      },
+      {
+        "name": "dop20rgb_32_350_5582_2_rp_2023",
+        "created": "2023-09-07",
+        "edition": "2023"
+      },
+      {
+        "name": "dop20rgb_32_352_5576_2_rp_2023",
+        "created": "2023-09-07",
+        "edition": "2023"
+      },
+      {
+        "name": "dop20rgb_32_352_5578_2_rp_2023",
+        "created": "2023-09-07",
+        "edition": "2023"
+      },
+      {
+        "name": "dop20rgb_32_352_5580_2_rp_2023",
+        "created": "2023-09-07",
+        "edition": "2023"
+      },
+      {
+        "name": "dop20rgb_32_352_5582_2_rp_2023",
+        "created": "2023-09-07",
+        "edition": "2023"
+      },
+      {
+        "name": "dop20rgb_32_354_5576_2_rp_2023",
+        "created": "2023-09-07",
+        "edition": "2023"
+      },
+      {
+        "name": "dop20rgb_32_354_5578_2_rp_2023",
+        "created": "2023-09-07",
+        "edition": "2023"
+      },
+      {
+        "name": "dop20rgb_32_354_5580_2_rp_2023",
+        "created": "2023-09-07",
+        "edition": "2023"
+      },
+      {
+        "name": "dop20rgb_32_354_5582_2_rp_2023",
+        "created": "2023-09-07",
+        "edition": "2023"
+      },
+      {
+        "name": "dop20rgb_32_356_5576_2_rp_2023",
+        "created": "2023-09-07",
+        "edition": "2023"
+      },
+      {
+        "name": "dop20rgb_32_356_5578_2_rp_2023",
+        "created": "2023-09-07",
+        "edition": "2023"
+      },
+      {
+        "name": "dop20rgb_32_356_5580_2_rp_2023",
+        "created": "2023-09-07",
+        "edition": "2023"
+      },
+      {
+        "name": "dop20rgb_32_356_5582_2_rp_2023",
+        "created": "2023-09-07",
+        "edition": "2023"
+      },
+      {
+        "name": "dop20rgb_32_358_5576_2_rp_2023",
+        "created": "2023-09-07",
+        "edition": "2023"
+      },
+      {
+        "name": "dop20rgb_32_358_5578_2_rp_2023",
+        "created": "2023-09-07",
+        "edition": "2023"
+      },
+      {
+        "name": "dop20rgb_32_358_5580_2_rp_2023",
+        "created": "2023-09-07",
+        "edition": "2023"
+      },
+      {
+        "name": "dop20rgb_32_358_5582_2_rp_2023",
+        "created": "2023-09-07",
+        "edition": "2023"
+      }
+    ],
+    "campaignAcquisition": "editions 2023; product created 2023-09-07 (tile metadata gives no flight date)",
+    "nativeResolutionM": 0.2,
+    "licence": "dl-de/by-2-0",
+    "attribution": "Orthophotos ©GeoBasis-DE / LVermGeoRP 2026, dl-de/by-2-0, www.lvermgeo.rlp.de [Daten bearbeitet], resampled to 1.64 m",
+    "crs": "EPSG:25832",
+    "bbox25832": [
+      351741.14,
+      5577851.69,
+      358471.14,
+      5583281.69
+    ]
+  },
+  "localOrigin": {
+    "crs": "EPSG:25832",
+    "easting": 354211.14,
+    "northing": 5578191.69,
+    "height": 618.89
+  },
+  "bounds": {
+    "minX": -2470,
+    "maxX": 4260,
+    "minZ": -5090,
+    "maxZ": 340
+  },
+  "uv": "u = (x - minX) / (maxX - minX); v = 1 - (z - minZ) / (maxZ - minZ)"
+}
