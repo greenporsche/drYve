@@ -107,6 +107,29 @@ function normals(track: Track) {
   return { nx, nz };
 }
 
+// Height of the road at lateral offset n (m, + = left) of section i, relative to the centre column:
+// 0 on a flat cross-section (every column at the centre's height), the bank's slope on the Karussells.
+// Read from the baked road columns ([left shoulder, 5 road columns, right shoulder]; + right of travel).
+function bankLift(track: Track, i: number, n: number) {
+  const p = track.positions, c3 = (i * 7 + 3) * 3, y0 = p[c3 + 1];
+  let flat = true;
+  for (let c = 1; c <= 5 && flat; c++) flat = p[(i * 7 + c) * 3 + 1] === y0;
+  if (flat) return 0;
+  const cx = p[c3], cz = p[c3 + 2];
+  // Lateral position of each road column (+ left), from the left edge (column 1) to the right (5).
+  const lat: number[] = [], dy: number[] = [];
+  const ex = p[(i * 7 + 1) * 3] - cx, ez = p[(i * 7 + 1) * 3 + 2] - cz, el = Math.hypot(ex, ez) || 1;
+  for (let c = 1; c <= 5; c++) {
+    const k = (i * 7 + c) * 3;
+    lat.push(((p[k] - cx) * ex + (p[k + 2] - cz) * ez) / el);
+    dy.push(p[k + 1] - y0);
+  }
+  if (n >= lat[0]) return dy[0];
+  if (n <= lat[4]) return dy[4];
+  for (let c = 1; c < 5; c++) if (n >= lat[c]) return dy[c] + ((dy[c - 1] - dy[c]) * (n - lat[c])) / (lat[c - 1] - lat[c] || 1);
+  return 0;
+}
+
 // A line from lateral offsets n (m, + = left) at each centreline sample: positions, arc length,
 // curvature and arc-length curvature. Used for the computed line, a baked reference line, and a
 // driver's own path (a fraction of the reference offsets).
@@ -118,7 +141,7 @@ export function lineFromOffsets(track: Track, offsets: ArrayLike<number>): Omit<
   const x = new Float32Array(N), y = new Float32Array(N), z = new Float32Array(N);
   for (let i = 0; i < N; i++) {
     x[i] = c[i * 3] + nx[i] * n[i];
-    y[i] = c[i * 3 + 1];
+    y[i] = c[i * 3 + 1] + bankLift(track, i, n[i]);
     z[i] = c[i * 3 + 2] + nz[i] * n[i];
   }
   const s = new Float32Array(N);

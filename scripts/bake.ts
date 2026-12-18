@@ -188,8 +188,18 @@ const CONFIGS = {
     // (src/raceline.ts HALF_ROAD) and plans the Nordschleife's line off its 9 m road.
     halfWidths: true,
     widthNote: "Road width 9 m is an assumption from OSM: most of the relation's ways are tagged 8-9 m wide (7-12 m in all); the real width varies along the circuit.",
+    // The two Karussells (PO #824, #830): a banked concrete strip on the inside of each. Profile: the
+    // road columns' height relative to the centre [left edge, left half, centre, right half, right edge],
+    // the median of DGM1 across each turn (EM #828, #833). Full between `full`, eased (cosine) to flat at
+    // `taper`. The concrete runs from the left edge to `concreteTo` m left of centre between `concrete`
+    // (DOP20 2023: the light strip, measured on lines across the road).
+    banks: [
+      { name: "Karussell", full: [12084, 12220], taper: [12030, 12240], profile: [-1.03, -0.4, 0, 0.29, 0.6], concrete: [12075, 12225], concreteTo: 1 },
+      { name: "Mini-Karussell", full: [17030, 17105], taper: [16990, 17140], profile: [-0.79, -0.35, 0, 0.24, 0.43], concrete: [17043, 17105], concreteTo: 1 },
+    ],
   },
 };
+type Bank = { name: string; full: [number, number]; taper: [number, number]; profile: number[]; concrete: [number, number]; concreteTo: number };
 const CFG = CONFIGS[(process.argv[2] ?? "lap") as keyof typeof CONFIGS];
 if (!CFG) throw new Error(`unknown config ${process.argv[2]}; use one of ${Object.keys(CONFIGS)}`);
 const OUT = CFG.out;
@@ -672,6 +682,35 @@ for (let k = 0; k < N; k++) {
 const length = CLOSED ? r2(distance[N - 1] + Math.hypot(step(N - 1), h[0] - h[N - 1])) : distance[N - 1];
 const seamStep = CLOSED ? { plan: r2(step(N - 1)), height: r2(h[0] - h[N - 1]) } : null;
 
+// ---------- banked turns (the Karussells) ----------
+// Each bank lifts or lowers the five road columns by its profile, eased in and out along the lap; the
+// centre column (and so the centreline) stays where it is. Where the concrete strip runs, the left
+// half-road column moves to its inner edge, so the strip is one quad wide: those quads are the
+// "concrete" group. Shoulder outer edges stay on the ground; the shoulders slope to meet the bank.
+const BANKS: Bank[] = (CFG as { banks?: Bank[] }).banks ?? [];
+const concrete: number[] = [];
+if (BANKS.length) {
+  const ease = (x: number) => 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, x)));
+  const bankAt = (st: number) => BANKS.find((b) => st >= b.taper[0] && st <= b.taper[1]);
+  const weight = (b: Bank, st: number) => (st < b.full[0] ? ease((st - b.taper[0]) / (b.full[0] - b.taper[0])) : st > b.full[1] ? ease((b.taper[1] - st) / (b.taper[1] - b.full[1])) : 1);
+  const CONCRETE_EASE = 10; // m over which the moved column slides back to the half-road
+  const inConcrete = (k: number) => BANKS.some((b) => distance[k] >= b.concrete[0] && distance[k] <= b.concrete[1]);
+  for (let k = 0; k < N; k++) {
+    const b = bankAt(distance[k]);
+    if (!b) continue;
+    const w = weight(b, distance[k]), [wl, wr] = halfW[k], base = [-wl, -wl / 2, 0, wr / 2, wr];
+    const toEdge = Math.max(b.concrete[0] - distance[k], distance[k] - b.concrete[1], 0);
+    const wc = 1 - ease(toEdge / CONCRETE_EASE);
+    const offs = [...base];
+    offs[1] = base[1] + (-b.concreteTo - base[1]) * wc;
+    const prof = (off: number) => { for (let i = 1; i < 5; i++) if (off <= base[i]) return b.profile[i - 1] + ((b.profile[i] - b.profile[i - 1]) * (off - base[i - 1])) / (base[i] - base[i - 1]); return b.profile[4]; };
+    offs.forEach((off, c) => positions.splice((k * COLS + 1 + c) * 3, 3, ...local(offsetPt(k, off), h[k] + w * prof(off))));
+  }
+  road.length = 0;
+  for (let k = 0; k < (CLOSED ? N : N - 1); k++)
+    for (let c = 1; c < COLS - 2; c++) (c === 1 && inConcrete(k) && inConcrete(nb(k + 1, N)) ? concrete : road).push(...quad(k, c));
+}
+
 // ---------- cross-check vs bacinger/f1-circuits ----------
 const bac: P[] = bacinger ? bacinger.features[0].geometry.coordinates.map(([lon, lat]: number[]) => toLambert(lon, lat)) : [];
 function distToPolyline(p: P, line: P[]): number {
@@ -768,7 +807,8 @@ const out = {
       uncertainty: "the knots are photo readings, about +-0.7 m (a dated-image estimate); the final edges are NOT that accurate where the inside cap or smoothing moved them (by up to several metres at the apex): those are geometric approximations",
       authoritative: "centerline.halfWidth (per sample, after the cap and smoothing) is the road boundary every consumer uses; the knots alone do not reproduce it",
     } } : {}),
-    crossSlope: "flat (estimated, not measured camber)",
+    crossSlope: BANKS.length ? `flat (estimated, not measured camber), except the banked ${BANKS.map((b) => b.name).join(" and ")} (banks)` : "flat (estimated, not measured camber)",
+    ...(BANKS.length ? { banks: BANKS.map((b) => ({ ...b, units: "stations m; profile m relative to the centre at [left edge, left half, centre, right half, right edge]; concreteTo m left of centre", source: "profile: median of DGM1 at the road columns across the turn (EM #828, #833); concrete: the light strip on the DOP20 2023 aerial photo" })) } : {}),
     sampleSpacingM: CLOSED ? Math.round(step(0) * 1000) / 1000 : SPACING,
     ...(repairs.length ? {
       heightRepairs: {
@@ -814,10 +854,11 @@ const out = {
     ],
   },
   positions,
-  indices: [...road, ...shoulder],
+  indices: [...road, ...shoulder, ...concrete],
   groups: [
     { name: "road", start: 0, count: road.length },
     { name: "shoulder", start: road.length, count: shoulder.length },
+    ...(concrete.length ? [{ name: "concrete", start: road.length + shoulder.length, count: concrete.length }] : []),
   ],
   centerline: {
     ...(CLOSED ? { points: centerPts, distance, closed: true, length } : { points: centerPts, distance }),

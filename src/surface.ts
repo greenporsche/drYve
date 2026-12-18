@@ -39,12 +39,12 @@ export function addSurface(
   positions: Float32Array,
   indices: Uint32Array,
   materials: THREE.Material | THREE.Material[],
-  groups: { start: number; count: number }[] = [],
+  groups: { start: number; count: number; materialIndex?: number }[] = [],
 ): THREE.Mesh {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geometry.setIndex(new THREE.BufferAttribute(indices, 1));
-  groups.forEach((g, i) => geometry.addGroup(g.start, g.count, i));
+  groups.forEach((g, i) => geometry.addGroup(g.start, g.count, g.materialIndex ?? i));
   geometry.computeVertexNormals();
   const mesh = new THREE.Mesh(geometry, materials);
   mesh.receiveShadow = true;
@@ -129,8 +129,10 @@ export function addRoadMarkings(scene: THREE.Object3D, track: Track, kerbStation
 
   // White lines just inside both road edges, the whole way round.
   const all: [number, number][] = [[0, closed ? sections : sections - 1]];
-  strip(all, 1, 3, EDGE_LINE.from, EDGE_LINE.to);
-  strip(all, COLS - 2, 3, EDGE_LINE.from, EDGE_LINE.to);
+  // Toward the next column in (not the centre): the same line in plan, and on a banked turn (the
+  // Karussells) the paint follows the road's own slope rather than a chord under or over it.
+  strip(all, 1, 2, EDGE_LINE.from, EDGE_LINE.to);
+  strip(all, COLS - 2, COLS - 3, EDGE_LINE.from, EDGE_LINE.to);
 
   // Red/white kerbs on both sides through each corner, from the edge out onto the shoulder.
   if (kerbStations.length) {

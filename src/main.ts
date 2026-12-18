@@ -23,7 +23,7 @@ import { TyreSmoke } from './smoke';
 import { buildCoaster } from './coaster';
 import { loadOrtho, addPhotoUVs } from './ortho';
 import { buildTrees, buildBuildings, type SceneryData } from './scenery';
-import { DrivingWorld, PHYSICS_DT, loadReferenceLine, TUNNEL_MATERIALS } from './world';
+import { DrivingWorld, PHYSICS_DT, loadReferenceLine, TUNNEL_MATERIALS, CONCRETE_COLOR } from './world';
 
 const CAMERAS = [
   { name: 'chase', offset: new THREE.Vector3(0, 3.2, -9), lookAhead: new THREE.Vector3(0, 1, 0), smoothing: 7.7, followPitch: true },
@@ -115,9 +115,10 @@ async function start() {
   const roadMat = new THREE.MeshStandardMaterial({ color: 0x55585e, roughness: 0.9 });
   const shoulderMat = new THREE.MeshStandardMaterial({ color: 0x5f7f4a, roughness: 1 });
   const apronMat = new THREE.MeshStandardMaterial({ color: 0x5f7f4a, roughness: 1 });
+  const concreteMat = new THREE.MeshStandardMaterial({ color: CONCRETE_COLOR, roughness: 0.9 });
   const gridMat = new THREE.MeshStandardMaterial({ color: 0x587a45, roughness: 1 });
   const terrain = await loadTrack(asset('terrain.json')).catch(() => null);
-  const dw = new DrivingWorld(drawn, track, terrain, input, { road: roadMat, shoulder: shoulderMat, apron: apronMat, grid: gridMat });
+  const dw = new DrivingWorld(drawn, track, terrain, input, { road: roadMat, shoulder: shoulderMat, apron: apronMat, grid: gridMat, concrete: concreteMat });
   const { world, car, ribbonMesh, terrainMesh, kerbs, spawn } = dw;
   const lapTracker = dw.lap;
   // The player's own best lap and sector times are kept in this browser, one record per circuit and
@@ -158,7 +159,8 @@ async function start() {
   let heightK = 1;
   const applyLayers = () => {
     const photo = !!ortho && photoOn && !coaster.group.visible;
-    ribbonMesh.material = [roadMat, photo ? ortho!.material : shoulderMat, ...TUNNEL_MATERIALS]; // 2, 3: tunnel faces (unused elsewhere)
+    // 2, 3: tunnel faces (unused elsewhere); 4: the Karussells' concrete, which like the road stays its own colour under the photo.
+    ribbonMesh.material = [roadMat, photo ? ortho!.material : shoulderMat, ...TUNNEL_MATERIALS, concreteMat];
     if (terrainMesh) terrainMesh.material = photo ? [ortho!.material, ortho!.material] : [apronMat, gridMat];
     // The V view shows the bare track on stilts: scenery is hidden there and comes back as selected.
     if (trees) trees.visible = treesOn && !coaster.group.visible;

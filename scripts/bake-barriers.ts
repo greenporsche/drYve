@@ -574,10 +574,14 @@ async function edgeRails(mapped: Source[]): Promise<Source[]> {
   const longGaps: string[] = [];
   for (const side of [0, 1]) { let a = -1; for (let k = 0; k <= N; k++) { const e = k < N && estimated[side][k]; if (e && a < 0) a = k; if (!e && a >= 0) { if ((k - a) * step > EDGE_SHORT) longGaps.push(`${side ? "right" : "left"} ${Math.round(CD[a])}-${Math.round(CD[k - 1])} m`); a = -1; } } }
   console.log(`long gaps (eased to ${EDGE_TYPICAL} m): ${longGaps.length}: ${longGaps.join("; ")}`);
+  // Distinct gaps: openings that overlap (a gate inside the T13 pit opening) make one gap in the rail.
+  const gaps = open.reduce((n, o) => n + o.filter((v, k) => v && !o[(k - 1 + N) % N]).length, 0);
+  edgeNote = `Generated (EM #827): one guard rail along each road edge the whole way round. Its distance outside the edge is that of the mapped OSM rails (the ${ways.length} ways listed for this circuit in scripts/bake-barriers.ts, within ${EDGE_RANGE} m of the centreline) where they stand; gaps up to ${EDGE_SHORT} m are interpolated, longer ones ease over ${EDGE_BLEND} m from each end to ${EDGE_TYPICAL} m (the lower quartile of the mapped distances) or to a wider distance where the aerial photo shows a run-off, then smoothed over ±${EDGE_SMOOTH} samples. Each line's note gives the share of it so estimated. The rail breaks only at the ${(EDGE_OPENINGS[ID] ?? []).length} at-grade entrances listed in scripts/bake-barriers.ts, checked on the DOP20 photo (${gaps} distinct gaps, where entrances overlap).`;
   await Bun.write(`data/raw/edge-rails-${ID}-debug.json`, JSON.stringify({ meas: meas.map((m) => [...m]), off: sm.map((o) => [...o]), estimated: estimated.map((e) => [...e]), open: open.map((o) => [...o]) }));
   return out;
 }
 
+let edgeNote = "";
 // Each line to bake: the mapped OSM ways, or (EDGE_RAILS) rails generated along both road edges.
 type Source = { osm: number; kind: string; area: boolean; note: string; g: number[][] };
 const mapped: Source[] = ways.map((w) => {
@@ -626,7 +630,7 @@ const out = {
     source: "OpenStreetMap barrier ways (via Overpass API); © OpenStreetMap contributors, ODbL",
     osmBase: osm.osm3s.timestamp_osm_base,
     notes: [
-      `Each line is one OSM way, confirmed by hand against ${CHECKED_BY[ID] ?? "the aerial photo"}; endpoints and gaps as mapped.`,
+      edgeNote || `Each line is one OSM way, confirmed by hand against ${CHECKED_BY[ID] ?? "the aerial photo"}; endpoints and gaps as mapped.`,
       "Points densified to at most 2 m: [x, y, z, road], local frame as the lap; y is the baked surface under the point (ribbon, else terrain), road the height of the road edge beside it (one stretch of the lap per line, smoothed).",
       "A line with area: true is a footprint (closed ring, area=yes in OSM): a solid block over it, not a strip along it.",
       `Every barrier's top is ${HEIGHT} m above the road beside it, kept 0.5-2 m above the ground under it (src/barriers.ts).`,

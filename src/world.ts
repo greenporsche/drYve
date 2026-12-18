@@ -19,7 +19,12 @@ export interface WorldMaterials {
   shoulder: THREE.Material;
   apron: THREE.Material;
   grid: THREE.Material;
+  concrete?: THREE.Material;
 }
+// The Karussells' banked concrete (Nordschleife): lighter and warmer than the asphalt (PO #824). Its
+// ribbon faces use material slot 4, after the road, shoulder and the two tunnel slots (2, 3).
+export const CONCRETE_SLOT = 4;
+export const CONCRETE_COLOR = 0x847a6a;
 
 const plain = (color: number) => new THREE.MeshStandardMaterial({ color, roughness: 1 });
 
@@ -41,13 +46,13 @@ export class DrivingWorld {
     this.world.timestep = PHYSICS_DT;
     // Baked LiDAR surface: the same positions/indices for the mesh and the collider. Collider order
     // (ribbon, terrain, kerbs, car) is the same in every build of the world.
-    const order = ['road', 'shoulder'];
-    const groups = [...track.groups].sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name));
-    this.ribbonMesh = addSurface(drawn, this.world, track.positions, track.indices, [m.road, m.shoulder], groups);
+    const order = ['road', 'shoulder', 'concrete'];
+    const groups = [...track.groups].sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name)).map((g, i) => ({ ...g, materialIndex: g.name === 'concrete' ? CONCRETE_SLOT : i }));
+    this.ribbonMesh = addSurface(drawn, this.world, track.positions, track.indices, [m.road, m.shoulder, ...TUNNEL_MATERIALS, m.concrete ?? plain(CONCRETE_COLOR)], groups);
     // Surrounding ground: apron continuing the ribbon plus a coarse grid, collided like the road.
     addDeckUnderside(drawn, track);
     addTunnels(drawn, track, BARRIERS ? barrierLine(track, BARRIERS) : null);
-    if (tunnelGroups(this.ribbonMesh, track)) this.ribbonMesh.material = [m.road, m.shoulder, ...TUNNEL_MATERIALS];
+    if (tunnelGroups(this.ribbonMesh, track)) this.ribbonMesh.material = [m.road, m.shoulder, ...TUNNEL_MATERIALS, m.concrete ?? plain(CONCRETE_COLOR)];
     this.terrainMesh = terrain ? addSurface(drawn, this.world, terrain.positions, terrain.indices, [m.apron, m.grid], terrain.groups) : null;
     this.kerbs = addKerbs(drawn, this.world, track, TURNS.map((t) => [t.in - 10, t.out + 10]));
     // Barriers (S6.2, F7): the road colliders are tagged ROAD before the separate barrier/pad pair is
