@@ -440,6 +440,19 @@ const EDGE_WIDE: Record<string, ["left" | "right", number, number, number, strin
   // about 6-10 m beyond the asphalt, behind a grass verge.
   nordschleife: [["right", 6120, 6300, 7.5, "wide grass verge on the right, rail 6-10 m out (photo)"]],
 };
+// Photo-checked fixed offsets: [side, from, to, offset to rail centre (m)]. Unlike EDGE_WIDE these hold
+// after smoothing and over mapped rails too, for a wall that stands at a set distance from the edge.
+const EDGE_FIXED: Record<string, ["left" | "right", number, number, number, string][]> = {
+  nordschleife: [
+    // T13 (PO #885, EM #888/#889): from the pit lane merge, through the right-hander after the line and
+    // along the grandstand straight to the end of the divider at the pit exit, the pit wall stands on the
+    // right road edge, between the track and the pit lane whose centre runs 2.1-3.2 m out (OSM 31009257,
+    // 32894825, 710354617); DOP20 close-ups at 20,700, 20,830 and 75 m. Two entries because a stretch
+    // can't run through the line.
+    ["right", 20715, 20807, 0.5, "T13: pit wall on the right edge (photo, PO #885)"],
+    ["right", 0, 186, 0.5, "T13: pit wall on the right edge (photo, PO #885)"],
+  ],
+};
 // Photo-traced stretches (PO #838, EM #841): where the real rail leaves the road and runs along a tree
 // line, so no offset from the edge describes it. The traced points [x, z] (local frame, in the
 // direction of travel) replace the generated rail between the generated points nearest each end.
@@ -464,7 +477,11 @@ const EDGE_TRACED: Record<string, { side: "left" | "right"; note: string; pts: [
 const EDGE_OPENINGS: Record<string, ["left" | "right", number, number, string][]> = {
   nordschleife: [
     ["left", 70, 140, "T13: paved junction with the GP circuit (raceway 27852583 and 26543901), 0-140 m"],
-    ["right", 20775, 220, "T13 pit lane alongside (raceway 31009257, 32894825, 710354617, 32894842), 20665-80 m"],
+    // Only where the pit lane (OSM 31009257, "Boxengasse an T13") merges at grade: it crosses the right
+    // road edge at about 20,715 m, then runs 2.4-3.2 m outside it behind the wall (PO #885, DOP20).
+    ["right", 20705, 40, "T13 pit lane merge (raceway 31009257), 20685-20725 m"],
+    // Pit exit (EM #889, DOP20): the divider ends at about 186 m, the lane has joined by 204 m.
+    ["right", 195, 18, "T13 pit exit (raceway 710354617), 186-204 m"],
     ["right", 1642, 10, "service 696037724, joins the track"],
     ["right", 2085, 10, "service 696037723, joins the track"],
     ["left", 2320, 10, "service 696037722, joins the track"],
@@ -559,6 +576,7 @@ async function edgeRails(mapped: Source[]): Promise<Source[]> {
     }
   }
   const sm = off.map((o) => Float64Array.from(o, (_, k) => { let s = 0; for (let j = -EDGE_SMOOTH; j <= EDGE_SMOOTH; j++) s += o[(k + j + N) % N]; return s / (2 * EDGE_SMOOTH + 1); }));
+  for (const [sd, a, b, o] of EDGE_FIXED[ID] ?? []) for (let k = 0; k < N; k++) if (CD[k] >= a && CD[k] <= b) sm[sd === "left" ? 0 : 1][k] = o;
   // 3. Openings: no rail within half the opening's width of its station.
   const open = [new Uint8Array(N), new Uint8Array(N)];
   for (const [sd, at, width] of EDGE_OPENINGS[ID] ?? []) {
@@ -605,7 +623,7 @@ async function edgeRails(mapped: Source[]): Promise<Source[]> {
   console.log(`long gaps (eased to ${EDGE_TYPICAL} m): ${longGaps.length}: ${longGaps.join("; ")}`);
   // Distinct gaps: openings that overlap (a gate inside the T13 pit opening) make one gap in the rail.
   const gaps = open.reduce((n, o) => n + o.filter((v, k) => v && !o[(k - 1 + N) % N]).length, 0);
-  edgeNote = `Generated (EM #827): one guard rail along each road edge the whole way round. Its distance outside the edge is that of the mapped OSM rails (the ${ways.length} ways listed for this circuit in scripts/bake-barriers.ts, within ${EDGE_RANGE} m of the centreline) where they stand; gaps up to ${EDGE_SHORT} m are interpolated, longer ones ease over ${EDGE_BLEND} m from each end to ${EDGE_TYPICAL} m (the lower quartile of the mapped distances) or to a wider distance where the aerial photo shows a run-off, then smoothed over ±${EDGE_SMOOTH} samples. Each line's note gives the share of it so estimated. The rail breaks only at the ${(EDGE_OPENINGS[ID] ?? []).length} at-grade entrances listed in scripts/bake-barriers.ts, checked on the DOP20 photo (${gaps} distinct gaps, where entrances overlap).`;
+  edgeNote = `Generated (EM #827): one guard rail along each road edge the whole way round. Its distance outside the edge is that of the mapped OSM rails (the ${ways.length} ways listed for this circuit in scripts/bake-barriers.ts, within ${EDGE_RANGE} m of the centreline) where they stand; gaps up to ${EDGE_SHORT} m are interpolated, longer ones ease over ${EDGE_BLEND} m from each end to ${EDGE_TYPICAL} m (the lower quartile of the mapped distances) or to a wider distance where the aerial photo shows a run-off, then smoothed over ±${EDGE_SMOOTH} samples; where the photo shows a wall at a set distance from the edge (the T13 pit wall) it is held there. Each line's note gives the share of it so estimated. The rail breaks only at the ${(EDGE_OPENINGS[ID] ?? []).length} at-grade entrances listed in scripts/bake-barriers.ts, checked on the DOP20 photo (${gaps} distinct gaps, where entrances overlap).`;
   await Bun.write(`data/raw/edge-rails-${ID}-debug.json`, JSON.stringify({ meas: meas.map((m) => [...m]), off: sm.map((o) => [...o]), estimated: estimated.map((e) => [...e]), open: open.map((o) => [...o]) }));
   return out;
 }
