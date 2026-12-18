@@ -29,10 +29,11 @@ const WALL_GROUPS = groups(G_WALL, G_PAD);
 // Every wall's top is red, the street-wall look Monaco started (PO #880).
 const WALL_TOP = 0x9b2a2a;
 
-// Offset of one side's inner face outside the road edge at a station: the base offset, raised to a
-// widened stretch's offset between from + taper and to - taper and eased (cosine) over the tapers.
-function offsetAt(cfg: Barriers, side: 'left' | 'right', s: number) {
-  let off = cfg.offset;
+// Offset of one side's inner face outside the road edge at a station: the base offset (or, on a circuit
+// whose walls were measured per section from its photo (Miami), that section's), raised to a widened
+// stretch's offset between from + taper and to - taper and eased (cosine) over the tapers.
+function offsetAt(cfg: Barriers, side: 'left' | 'right', s: number, k: number) {
+  let off = cfg.profile?.[side][k] ?? cfg.offset;
   for (const w of cfg.widen ?? []) {
     if (w.side !== side || s <= w.from || s >= w.to) continue;
     const t = Math.min(1, (s - w.from) / w.taper, (w.to - s) / w.taper);
@@ -57,7 +58,7 @@ export function barrierLine(track: Track, cfg: Barriers) {
     line.push((['left', 'right'] as const).map((side, i) => {
       const e = (k * COLS + (i ? COLS - 2 : 1)) * 3, o = (k * COLS + (i ? COLS - 1 : 0)) * 3;
       const dx = p[o] - p[e], dz = p[o + 2] - p[e + 2], len = Math.hypot(dx, dz);
-      const off = offsetAt(cfg, side, d[k]);
+      const off = offsetAt(cfg, side, d[k], k);
       return { x: p[e] + (dx / len) * off, y: p[e + 1], z: p[e + 2] + (dz / len) * off, ox: dx / len, oz: dz / len };
     }));
   }

@@ -8,6 +8,7 @@
 // the first point of the independent bacinger/f1-circuits centerline, which starts on the line;
 // sectors split the lap into approximate thirds (official sector points not sourced).
 import proj4 from "proj4";
+import { photoWallOffsets } from "./lib/runoff";
 import "./lib/uk"; // defines EPSG:27700 (British National Grid, Silverstone) for proj4, the same as the road bake
 
 const ID = process.argv[2] ?? "nurburgring-gp";
@@ -22,7 +23,7 @@ type Guide = { source: string; turns: [string, string][]; numbering?: string };
 type Stations = { source: string; turns: [number, number, number][] }; // [official number, in m, out m]
 // Barriers along the road edges (src/barriers.ts): offset of the inner face outside the road edge, height
 // above it, and stretches where one side stands further out (full offset from+taper to to-taper).
-type Barriers = { offset: number; height: number; widen?: { side: "left" | "right"; from: number; to: number; offset: number; taper: number }[]; gaps?: { side: "left" | "right"; from: number; to: number; note: string }[] };
+type Barriers = { offset: number; height: number; widen?: { side: "left" | "right"; from: number; to: number; offset: number; taper: number }[]; gaps?: { side: "left" | "right"; from: number; to: number; note: string }[]; gapsSource?: string; fromPhoto?: { pitLaneWay: number; pitHalfWidth: number; source: string } };
 const CFG: Record<string, { name: string; short: string; bacinger: string; osm: string; roadWidth: number; trackLimit: number; guide?: Guide; simTrackingMargin?: number; startFinish?: { lonLat: [number, number]; source: string }; startAt?: { lonLat: [number, number]; source: string }; startAhead?: { m: number; source: string }; sectionNames?: boolean; skipNames?: string[]; stations?: Stations; sectors?: { lengths: [number, number, number]; source: string; after?: [[number, number], [number, number]]; afterSource?: string }; barriers?: Barriers; pavedShoulders?: boolean }> = {
   "nurburgring-gp": {
     name: "Nürburgring Grand Prix circuit",
@@ -250,6 +251,21 @@ const CFG: Record<string, { name: string; short: string; bacinger: string; osm: 
         [19, 4446, 4614],
       ],
     },
+    // Walls both sides (S13.3). Where the NAIP photo shows the blue painted run-off, the wall stands at its
+    // outer edge (scripts/lib/runoff.ts); elsewhere 1.4 m outside the road edge, as at Monaco and Singapore
+    // (assumed: the November photo shows the car parks without the race's temporary walls). 1 m high.
+    // Openings: the pit lane (FIA Doc 5: on the right) where OSM's Pit Lane way 1017340352, 3.5 m either
+    // side of its line (assumed), crosses the 1.4 m wall line: entry 4,358-4,398 m, exit 5,138-5,182 m.
+    barriers: {
+      offset: 1.4,
+      height: 1.0,
+      fromPhoto: { pitLaneWay: 1017340352, pitHalfWidth: 3.5, source: "USDA NAIP 17 Nov 2025 (public/data/miami-ortho.jpg)" },
+      gaps: [
+        { side: "right", from: 4358, to: 4398, note: "pit entry" },
+        { side: "right", from: 5138, to: 5182, note: "pit exit" },
+      ],
+      gapsSource: "the FIA 2026 Miami pit lane drawing (Doc 5, pit lane on the right) and OSM's Pit Lane way 1017340352",
+    },
   },
 };
 const cfg = CFG[ID];
@@ -360,6 +376,29 @@ const apexOf = (n: number) => {
 };
 if (cfg.sectors?.after) cfg.sectors.after.forEach(([n, m], j) => (SECTORS[j + 1] = Math.round(wrapSt(apexOf(n) + m))));
 
+// Barriers as written: a photo-measured circuit (Miami) also carries each section's offset per side.
+let profileNote = "";
+let barriers: unknown = cfg.barriers;
+if (cfg.barriers?.fromPhoto) {
+  const { fromPhoto, ...rest } = cfg.barriers;
+  const cache = `data/raw/osm-way-${fromPhoto.pitLaneWay}.json`;
+  if (!(await Bun.file(cache).exists())) {
+    const r = await fetch(`https://api.openstreetmap.org/api/0.6/way/${fromPhoto.pitLaneWay}/full.json`, { headers: { "User-Agent": "dryve-bake/0.1" } });
+    if (!r.ok) throw new Error(`OSM API ${r.status}`);
+    await Bun.write(cache, await r.text());
+  }
+  const els = JSON.parse(await Bun.file(cache).text()).elements;
+  const nodes = new Map(els.filter((e: any) => e.type === "node").map((e: any) => [e.id, e]));
+  const way = els.find((e: any) => e.type === "way");
+  const polyline = way.nodes.map((id: number) => {
+    const n: any = nodes.get(id);
+    const [e, nn] = proj4("EPSG:4326", lap.meta.sourceCrs, [n.lon, n.lat]) as [number, number];
+    return [e - o.easting, -(nn - o.northing)] as [number, number];
+  });
+  const prof = await photoWallOffsets(ID, lap, cfg.roadWidth / 2, rest.offset, [{ polyline, halfWidth: fromPhoto.pitHalfWidth }]);
+  barriers = { ...rest, profile: { left: prof.left, right: prof.right } };
+  profileNote = `${prof.note} Photo: ${fromPhoto.source}. Side road: OSM way ${fromPhoto.pitLaneWay} (pit lane), ${fromPhoto.pitHalfWidth} m either side of its line (assumed).`;
+}
 const out = {
   id: ID,
   name: cfg.name,
@@ -373,7 +412,7 @@ const out = {
   roadWidth: cfg.roadWidth,
   trackLimit: cfg.trackLimit,
   ...(cfg.simTrackingMargin ? { simTrackingMargin: cfg.simTrackingMargin } : {}),
-  ...(cfg.barriers ? { barriers: cfg.barriers } : {}),
+  ...(barriers ? { barriers } : {}),
   ...(cfg.pavedShoulders ? { pavedShoulders: true } : {}),
   notes: [
     cfg.stations
@@ -389,7 +428,8 @@ const out = {
       : cfg.sectors
       ? `Sector lines at the official sector lengths (${cfg.sectors.lengths.map((m) => `${m} m`).join(", ")}; ${cfg.sectors.source}), scaled to this centerline's ${Math.round(L)} m.`
       : "Sector lines split the lap into approximate thirds (official sector points not sourced).",
-    ...(cfg.barriers ? [`Barriers: both sides of the whole lap, inner face ${cfg.barriers.offset} m outside the road edge and ${cfg.barriers.height} m high (an assumption, not surveyed barrier lines)${cfg.barriers.widen?.length ? `; set further out where the autopilot's line needs the room (${cfg.barriers.widen.map((w) => `${w.side} ${w.offset} m at ${w.from}-${w.to} m`).join(", ")})` : ""}${cfg.barriers.gaps?.length ? `; open at ${cfg.barriers.gaps.map((g) => `${g.note} (${g.side}, ${g.from}-${g.to} m)`).join(", ")}, from FIA 2026 Singapore GP Doc 7 (pit lane drawing and emergency exits map; refuge openings 20 m long, assumed)` : ""}.`] : []),
+    ...(profileNote ? [profileNote] : []),
+    ...(cfg.barriers ? [`Barriers: both sides of the whole lap, inner face ${cfg.barriers.offset} m outside the road edge and ${cfg.barriers.height} m high (an assumption, not surveyed barrier lines)${cfg.barriers.widen?.length ? `; set further out where the autopilot's line needs the room (${cfg.barriers.widen.map((w) => `${w.side} ${w.offset} m at ${w.from}-${w.to} m`).join(", ")})` : ""}${cfg.barriers.gaps?.length ? `; open at ${cfg.barriers.gaps.map((g) => `${g.note} (${g.side}, ${g.from}-${g.to} m)`).join(", ")}, from ${cfg.barriers.gapsSource ?? "FIA 2026 Singapore GP Doc 7 (pit lane drawing and emergency exits map; refuge openings 20 m long, assumed)"}` : ""}.`] : []),
     `Road width ${cfg.roadWidth} m and track limit ${cfg.trackLimit} m from the centerline (car centre) are assumptions, as at Spa; the real width varies.`,
   ],
 };
