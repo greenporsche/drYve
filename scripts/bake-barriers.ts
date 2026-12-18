@@ -420,11 +420,176 @@ function roadRef(all: number[][], closed: boolean) {
   return { ref, switches, from: Math.min(...st), to: Math.max(...st) };
 }
 
-const lines = [];
-for (const w of ways) {
+// ---- Edge rails (Nordschleife, PO #816/#820, EM #823/#827) ----
+// The real Nordschleife has rails along both edges almost everywhere; OSM maps about two thirds of them.
+// So each side gets a rail the whole way round, its distance outside the road edge taken from the mapped
+// rails (the checked ways above) where they stand, and estimated where none is mapped: a short gap is
+// bridged linearly between its ends; a long one eases from each end to a typical close offset
+// (EDGE_TYPICAL: the lower quartile of the mapped offsets), except where the aerial photo shows a wider
+// verge or run-off (EDGE_WIDE). The rail breaks only at confirmed at-grade openings (EDGE_OPENINGS),
+// each checked on the aerial photo.
+const EDGE_RAILS = new Set(["nordschleife"]);
+const EDGE_RANGE = 30; // m from the centreline: a mapped rail within this counts for its side (EM #827)
+const EDGE_SHORT = 60; // m: gaps up to this are bridged linearly between their ends
+const EDGE_BLEND = 30; // m: a long gap eases from each end to EDGE_TYPICAL over this
+const EDGE_TYPICAL = 2.85; // m, road edge to rail centre (EM #827: lower quartile of the mapped offsets)
+const EDGE_SMOOTH = 10; // samples each side (+-20 m)
+// Photo-checked exceptions to EDGE_TYPICAL in long gaps: [side, from, to, offset to rail centre (m)].
+const EDGE_WIDE: Record<string, ["left" | "right", number, number, number, string][]> = {
+  // DOP20 close-up with distance lines: past the gravel access road the right-hand rail stands
+  // about 6-10 m beyond the asphalt, behind a grass verge.
+  nordschleife: [["right", 6120, 6300, 7.5, "wide grass verge on the right, rail 6-10 m out (photo)"]],
+};
+// Confirmed at-grade openings: [side, station (m), width (m), what it is]. Every OSM road that joins the
+// track at grade (it shares a node with the track), not on a bridge, each seen on the DOP20 photo: the
+// circuit's marshal and emergency access roads and lanes (gated openings in the real rail), the
+// Breidscheid car park and lane, and at T13 the paved junction with the GP circuit (left) and the T13
+// pit lane alongside (right). Width: the road plus about 3 m each side. Roads that pass over or under the
+// track (K 73, B 257, Trierer Strasse, L 92, Hauptstrasse, the T13 access bridge) and two service roads
+// at Döttinger Höhe that stop short of the asphalt (1329299504, 769107219) leave the rail whole.
+const EDGE_OPENINGS: Record<string, ["left" | "right", number, number, string][]> = {
+  nordschleife: [
+    ["left", 70, 140, "T13: paved junction with the GP circuit (raceway 27852583 and 26543901), 0-140 m"],
+    ["right", 20775, 220, "T13 pit lane alongside (raceway 31009257, 32894825, 710354617, 32894842), 20665-80 m"],
+    ["right", 1642, 10, "service 696037724, joins the track"],
+    ["right", 2085, 10, "service 696037723, joins the track"],
+    ["left", 2320, 10, "service 696037722, joins the track"],
+    ["right", 2900, 10, "service 420556741, joins the track"],
+    ["right", 2978, 10, "service 696037720, joins the track"],
+    ["left", 3258, 10, "service 696037719, joins the track"],
+    ["right", 3879, 10, "service 1391805017, joins the track"],
+    ["right", 4116, 10, "service 696037715, joins the track"],
+    ["left", 4345, 10, "service 829600699, joins the track"],
+    ["left", 4955, 10, "service 696037713, joins the track"],
+    ["left", 5861, 10, "service 829601966, joins the track"],
+    ["right", 6179, 12, "raceway 696037710, joins the track"],
+    ["right", 6868, 12, "raceway 696037709, joins the track"],
+    ["right", 7924, 12, "raceway 696037708, joins the track"],
+    ["right", 8155, 10, "service 159310267, joins the track"],
+    ["right", 8181, 12, "raceway 1549311960, joins the track"],
+    ["right", 8580, 12, "raceway 696037706, joins the track"],
+    ["right", 9336, 10, "service 696037705, joins the track"],
+    ["left", 10411, 10, "service 696037704, joins the track"],
+    ["left", 11035, 10, "service 696037703, joins the track"],
+    ["left", 11680, 10, "service 159310586 (Steilstrecke), joins the track"],
+    ["left", 13112, 10, "service 198509975 (Steilstrecke), joins the track"],
+    ["left", 13418, 10, "service 696037699, joins the track"],
+    ["right", 13538, 10, "service 1391805019, joins the track"],
+    ["right", 14437, 10, "service 1391805020, joins the track"],
+    ["right", 14589, 10, "service 1391805021, joins the track"],
+    ["left", 14855, 10, "service 696037695, joins the track"],
+    ["left", 15038, 10, "service 696037694, joins the track"],
+    ["left", 15408, 10, "service 696037693, joins the track"],
+    ["left", 15556, 10, "service 1391805022, joins the track"],
+    ["left", 16111, 10, "service 830373792, joins the track"],
+    ["right", 16497, 10, "service 1391805023, joins the track"],
+    ["left", 16759, 10, "service 1391805024, joins the track"],
+    ["right", 19236, 10, "service 42746353, joins the track"],
+    ["right", 19426, 10, "service 42746353, joins the track"],
+    ["left", 20579, 10, "service 31009283 (Zufahrt Hohenrain), joins the track"],
+    ["right", 20697, 10, "service 769107217, joins the track"],
+  ],
+};
+
+async function edgeRails(mapped: Source[]): Promise<Source[]> {
+  const cp: number[] = lap.centerline.points, CD: number[] = lap.centerline.distance, N = CD.length, L: number = lap.centerline.length;
+  const hw: number[] = lap.centerline.halfWidth;
+  if (!hw) throw new Error("edge rails need the lap's per-sample half-widths");
+  const P = Array.from({ length: N }, (_, k) => [cp[k * 3], cp[k * 3 + 2]]);
+  // Left normal (+ = left of travel), as src/raceline.ts.
+  const nrm = P.map((_, k) => { const a = P[(k - 1 + N) % N], b = P[(k + 1) % N], tx = b[0] - a[0], tz = b[1] - a[1], l = Math.hypot(tx, tz) || 1; return [tz / l, -tx / l]; });
+  const G = 25, grid = new Map<string, number[]>();
+  P.forEach((p, k) => { const key = `${Math.floor(p[0] / G)},${Math.floor(p[1] / G)}`; (grid.get(key) ?? grid.set(key, []).get(key)!).push(k); });
+  const nearest = (x: number, z: number) => {
+    let bd = Infinity, bk = -1;
+    const gx = Math.floor(x / G), gz = Math.floor(z / G);
+    for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) for (const k of grid.get(`${gx + i},${gz + j}`) ?? []) { const d = Math.hypot(P[k][0] - x, P[k][1] - z); if (d < bd) (bd = d), (bk = k); }
+    return { d: bd, k: bk };
+  };
+  // 1. Measured offsets (road edge to rail centre) per side and sample.
+  const meas = [new Float64Array(N).fill(NaN), new Float64Array(N).fill(NaN)]; // 0 left, 1 right
+  for (const w of mapped) {
+    const g = w.g, pts: number[][] = [];
+    for (let i = 1; i < g.length; i++) { const n = Math.max(1, Math.ceil(Math.hypot(g[i][0] - g[i - 1][0], g[i][1] - g[i - 1][1]) / 1)); for (let j = 0; j < n; j++) pts.push([g[i - 1][0] + ((g[i][0] - g[i - 1][0]) * j) / n, g[i - 1][1] + ((g[i][1] - g[i - 1][1]) * j) / n]); }
+    for (const [x, z] of pts) {
+      const { d, k } = nearest(x, z);
+      if (d > EDGE_RANGE) continue;
+      const lat = (x - P[k][0]) * nrm[k][0] + (z - P[k][1]) * nrm[k][1], side = lat > 0 ? 0 : 1;
+      const off = Math.abs(lat) - hw[k * 2 + side];
+      if (off < 0.5) continue; // on the road: not a rail of this road
+      if (!(off >= meas[side][k])) meas[side][k] = off; // the nearest rail where two stand
+    }
+  }
+  // 2. Fill gaps: short ones linearly, long ones easing to EDGE_TYPICAL (or a photo-checked wider offset).
+  const step = L / N;
+  const off = [new Float64Array(N), new Float64Array(N)], estimated = [new Uint8Array(N), new Uint8Array(N)];
+  const wideAt = (side: number, s: number) => (EDGE_WIDE[ID] ?? []).find(([sd, a, b]) => (sd === "left" ? 0 : 1) === side && s >= a && s <= b)?.[3];
+  for (const side of [0, 1]) {
+    const m = meas[side], known = [...m.keys()].filter((k) => !Number.isNaN(m[k]));
+    if (!known.length) throw new Error(`no mapped rail on side ${side}`);
+    for (const k of known) off[side][k] = m[k];
+    for (let i = 0; i < known.length; i++) {
+      const a = known[i], b = known[(i + 1) % known.length], len = ((b - a + N) % N || N) - 1;
+      if (len <= 0) continue;
+      const span = (len + 1) * step;
+      for (let j = 1; j <= len; j++) {
+        const k = (a + j) % N, f = j / (len + 1);
+        estimated[side][k] = 1;
+        if (span <= EDGE_SHORT) { off[side][k] = m[a] + (m[b] - m[a]) * f; continue; }
+        const base = wideAt(side, CD[k]) ?? EDGE_TYPICAL;
+        const da = j * step, db = (len + 1 - j) * step;
+        const ease = (t: number) => 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, t));
+        const wa = 1 - ease(da / EDGE_BLEND), wb = 1 - ease(db / EDGE_BLEND);
+        off[side][k] = base + (m[a] - base) * wa + (m[b] - base) * wb * (1 - wa);
+      }
+    }
+  }
+  const sm = off.map((o) => Float64Array.from(o, (_, k) => { let s = 0; for (let j = -EDGE_SMOOTH; j <= EDGE_SMOOTH; j++) s += o[(k + j + N) % N]; return s / (2 * EDGE_SMOOTH + 1); }));
+  // 3. Openings: no rail within half the opening's width of its station.
+  const open = [new Uint8Array(N), new Uint8Array(N)];
+  for (const [sd, at, width] of EDGE_OPENINGS[ID] ?? []) {
+    const side = sd === "left" ? 0 : 1;
+    for (let k = 0; k < N; k++) { const ds = Math.abs(((CD[k] - at + L / 2) % L + L) % L - L / 2); if (ds <= width / 2) open[side][k] = 1; }
+  }
+  // 4. Lines: one per unbroken run per side, at centreline + normal x (half-width + offset).
+  const out: Source[] = [];
+  for (const side of [0, 1]) {
+    const name = side ? "right" : "left", sgn = side ? -1 : 1;
+    const start = open[side].indexOf(1) >= 0 ? open[side].indexOf(1) : 0;
+    let run: number[] = [];
+    const flush = () => {
+      if (run.length >= 2) {
+        const est = run.filter((k) => estimated[side][k]).length;
+        out.push({ osm: 0, kind: "guard_rail", area: false, g: run.map((k) => { const d = hw[k * 2 + side] + sm[side][k]; return [P[k][0] + nrm[k][0] * d * sgn, P[k][1] + nrm[k][1] * d * sgn]; }),
+          note: `edge rail ${name} ${Math.round(CD[run[0]])}-${Math.round(CD[run.at(-1)!])} m, ${Math.round(Math.min(...run.map((k) => sm[side][k])) * 10) / 10}-${Math.round(Math.max(...run.map((k) => sm[side][k])) * 10) / 10} m outside the road edge; ${Math.round((100 * est) / run.length)}% estimated (no mapped rail)` });
+      }
+      run = [];
+    };
+    for (let j = 0; j <= N; j++) { const k = (start + j) % N; if (open[side][k]) flush(); else run.push(k); }
+    flush();
+  }
+  // Report: coverage as built, the estimated share, and candidate openings for the photo check.
+  const est = [0, 1].map((s) => estimated[s].reduce((a, b) => a + b, 0) / N);
+  console.log(`edge rails: ${out.length} lines; estimated (no mapped rail) left ${(100 * est[0]).toFixed(1)}%, right ${(100 * est[1]).toFixed(1)}%`);
+  const longGaps: string[] = [];
+  for (const side of [0, 1]) { let a = -1; for (let k = 0; k <= N; k++) { const e = k < N && estimated[side][k]; if (e && a < 0) a = k; if (!e && a >= 0) { if ((k - a) * step > EDGE_SHORT) longGaps.push(`${side ? "right" : "left"} ${Math.round(CD[a])}-${Math.round(CD[k - 1])} m`); a = -1; } } }
+  console.log(`long gaps (eased to ${EDGE_TYPICAL} m): ${longGaps.length}: ${longGaps.join("; ")}`);
+  await Bun.write(`data/raw/edge-rails-${ID}-debug.json`, JSON.stringify({ meas: meas.map((m) => [...m]), off: sm.map((o) => [...o]), estimated: estimated.map((e) => [...e]), open: open.map((o) => [...o]) }));
+  return out;
+}
+
+// Each line to bake: the mapped OSM ways, or (EDGE_RAILS) rails generated along both road edges.
+type Source = { osm: number; kind: string; area: boolean; note: string; g: number[][] };
+const mapped: Source[] = ways.map((w) => {
   const el = osm.elements.find((e: any) => e.id === w.id);
   if (!el) throw new Error(`way ${w.id} not returned`);
-  const g: number[][] = el.geometry.map((p: any) => toXZ(p.lon, p.lat));
+  return { osm: w.id, kind: el.tags.barrier, area: el.tags.area === "yes", note: w.note, g: el.geometry.map((p: any) => toXZ(p.lon, p.lat)) };
+});
+const sources: Source[] = EDGE_RAILS.has(ID) ? await edgeRails(mapped) : mapped;
+
+const lines = [];
+for (const w of sources) {
+  const g = w.g;
   const pts: number[][] = [];
   for (let i = 0; i < g.length; i++) {
     if (i > 0) {
@@ -440,16 +605,16 @@ for (const w of ways) {
     if (Number.isNaN(y)) missing++;
     return [+x.toFixed(2), +y.toFixed(2), +z.toFixed(2)];
   });
-  if (missing) throw new Error(`way ${w.id}: ${missing} points off the baked surface`);
-  const kind: string = el.tags.barrier;
+  if (missing) throw new Error(`way ${w.osm}: ${missing} points off the baked surface`);
+  const kind = w.kind;
   const height = HEIGHT;
   let len = 0; for (let i = 1; i < g.length; i++) len += Math.hypot(g[i][0] - g[i - 1][0], g[i][1] - g[i - 1][1]);
-  console.log(`way ${w.id} ${kind}: ${len.toFixed(0)} m, ${points.length} points (${fromRibbon} on the ribbon), ${height} m high`);
+  console.log(`${w.osm ? `way ${w.osm}` : "edge rail"} ${kind}: ${len.toFixed(0)} m, ${points.length} points (${fromRibbon} on the ribbon), ${height} m high`);
   // An area=yes way is the barrier's footprint (a closed ring), drawn as a solid block (EM #452).
-  const road = roadRef(points, el.tags.area === "yes");
+  const road = roadRef(points, w.area);
   points.forEach((q, i) => q.push(+road.ref[i].toFixed(2)));
   console.log(`  road: follows ${road.from.toFixed(0)}-${road.to.toFixed(0)} m, ${road.switches} change(s) of leg`);
-  lines.push({ osm: w.id, kind, height, ...(el.tags.area === "yes" ? { area: true } : {}), note: w.note, points });
+  lines.push({ osm: w.osm, kind, height, ...(w.area ? { area: true } : {}), note: w.note, points });
 }
 // What each circuit's ways were checked against, where it isn't the aerial photo.
 const CHECKED_BY: Record<string, string> = {
