@@ -19,6 +19,7 @@ import { setupTouchDriving } from './touch';
 import { hideNotice, showNotice } from './notice';
 import { load, save } from './store';
 import { Autopilot } from './autopilot';
+import { type AiDriver, loadAiDriver } from './aidriver';
 import { Engine } from './engine';
 import { CarSound } from './sound';
 import { TyreSmoke } from './smoke';
@@ -205,14 +206,59 @@ async function start() {
     get steer() { return ghostCmd.steer; },
     reverseKey: false,
     brakeOnly: false,
-    get reset() { return input.reset; },
+    get reset() { return ghostKind !== AI && input.reset; }, // the AI driver restarts with the player's car instead (below)
   };
   let ghost: { dw: DrivingWorld; autopilot: Autopilot } | null = null;
   let ghostOn = false;
   // Which ghost (F4, PO #209/#213): the bot above, or the player's best recorded lap replayed on the same
   // faded car (no physics, no autopilot: its pose comes from the recording each frame).
-  const BOT = 0, BEST_LAP = 1;
+  // Or (F20, PO #1746) the AI driver: a trained network drives the same faded car in the ghost's own world, a
+  // command every physics step from that car's own state. It races one lap from a standing start on the
+  // grid and is then put away; R (the player's reset) starts it again with the player. It is the circuit's
+  // specialist where one is shipped for this mode, otherwise the mode's general driver (PO #1749).
+  const BOT = 0, BEST_LAP = 1, AI = 2;
   let ghostKind = BOT;
+  let ai: AiDriver | null = null, aiAsked = false, aiDone = false;
+  // The lap being driven started at the line, not on the grid (PO #1771), and how much of the circuit's
+  // offsets drives it (1 the specialist, 0 the mode's general driver): AiDriver.line, from what stayed clean from
+  // the line at every speed tried (research/ai-ghost/line-starts.json).
+  let aiLine = false, aiScale = 1;
+  let aiLineStart: { speed: number; playerTick: number } | null = null; // the latest start at the line, for checks
+  // Put the AI ghost on the grid for a standing start (its driver is fetched on first use).
+  const startAi = () => {
+    if (!ghost) return;
+    if (!ai) {
+      if (!aiAsked) {
+        aiAsked = true;
+        loadAiDriver(track, CAR.id).then((d) => { ai = d; if (ghostOn && ghostKind === AI) startAi(); });
+      }
+      return;
+    }
+    // A new driving world each time, as on first use: nothing is left of the lap before (its place on the lap,
+    // its speed, its lap time), so the first thing the driver sees is the grid, and the lap is the one checked.
+    Object.assign(ghostCmd, { steer: 0, throttle: 0, brake: 0 });
+    newGhostWorld();
+    ghost.dw.lap.armStandingStart();
+    aiDone = aiLine = false;
+    aiScale = 1;
+  };
+  // Start the AI ghost's next lap at the control line, at `speed` m/s: the general driver's own pose and
+  // direction over the line with its speed set to the player's, in a new driving world (one is kept ready, so
+  // the game does not pause to build it).
+  const startAiLine = (speed: number) => {
+    const from = ai?.line;
+    if (!ghost || !from) return;
+    const at = from.pose;
+    const own = Math.hypot(at.lin.x, at.lin.y, at.lin.z), f = speed / own, by = (v: { x: number; y: number; z: number }) => ({ x: v.x * f, y: v.y * f, z: v.z * f });
+    Object.assign(ghostCmd, { steer: 0, throttle: 0, brake: 0 });
+    newGhostWorld();
+    ghost.dw.car.launch(at.pos, at.rot, by(at.lin), by(at.ang), at.steer);
+    ghost.dw.lap.startFlying(at.pos.x, at.pos.z, ghost.dw.time);
+    aiDone = false;
+    aiLine = true;
+    aiScale = from.scale;
+    aiLineStart = { speed, playerTick: dw.tick };
+  };
   // The fastest clean lap the player has driven here (from the grid or flying, PO #229), kept per circuit
   // and driving mode with its lap time (EM #217). It is compared only with itself, not with the BEST
   // time, so a BEST kept from before recordings existed never blocks one (PM #216).
@@ -225,22 +271,37 @@ async function start() {
   // across a stale interval (EM #232).
   let replayT = 0;
   let replayFrom: Recording | null = null;
+  // The ghost's driving world, built on first use and again for each AI lap (the old one is let go).
+  // Its surfaces go into a group that is never drawn; only its car joins the scene.
+  const buildGhostWorld = () => {
+    const gdw = new DrivingWorld(new THREE.Group(), track, terrain, ghostControls);
+    gdw.car.fade(0.35);
+    gdw.car.group.visible = false; // shown by the frame loop once it has a place
+    return gdw;
+  };
+  // The world for the AI's next lap, built a few seconds into the current one.
+  let spare: DrivingWorld | null = null, spareAfter = 0;
+  function newGhostWorld() {
+    if (ghost) { drawn.remove(ghost.dw.car.group); ghost.dw.free(); }
+    const gdw = spare ?? buildGhostWorld();
+    spare = null;
+    spareAfter = performance.now() + 3000;
+    drawn.add(gdw.car.group);
+    ghost = { dw: gdw, autopilot: ghost?.autopilot ?? new Autopilot(track, CAR_LIMITS, reference ?? autopilot.reference.n, ghostCmd) };
+  }
   const setGhost = (on: boolean) => {
     if (on === ghostOn) return;
     ghostOn = on;
-    if (on && !ghost) {
-      // Its surfaces go into a group that is never drawn; only its car joins the scene.
-      const gdw = new DrivingWorld(new THREE.Group(), track, terrain, ghostControls);
-      gdw.car.fade(0.35);
-      drawn.add(gdw.car.group);
-      ghost = { dw: gdw, autopilot: new Autopilot(track, CAR_LIMITS, reference ?? autopilot.reference.n, ghostCmd) };
-    } else if (on && ghostKind === BOT) ghost!.dw.car.reset();
+    if (on && !ghost) newGhostWorld();
+    else if (on && ghostKind === BOT) ghost!.dw.car.reset();
+    if (on && ghostKind === AI) startAi();
   };
   // Switching to the bot while the ghost is on starts it from the grid, as turning it on does.
   const setGhostKind = (kind: number) => {
     if (kind === ghostKind) return;
     ghostKind = kind;
     if (ghostOn && kind === BOT) ghost!.dw.car.reset();
+    if (ghostOn && kind === AI) startAi();
   };
   window.addEventListener('keydown', (e) => {
     if (e.code === 'KeyN' && !e.repeat) setGhost(!ghostOn);
@@ -261,6 +322,40 @@ async function start() {
   Object.assign(sim, { setGhost, setGhostKind, ghostCmd });
   Object.defineProperty(sim, 'ghost', { get: () => (ghostOn ? ghost : null) });
   Object.defineProperty(sim, 'ghostKind', { get: () => ghostKind });
+  // For checks (F20): the AI ghost's lap from the grid through this same code, its fixed steps run without
+  // waiting for frames. It starts the lap afresh, as R does.
+  Object.assign(sim, { aiGhostLap: async (limit = 60 * 120 * 12) => {
+    setGhostKind(AI);
+    setGhost(true);
+    while (!ai) await new Promise((ok) => setTimeout(ok, 50));
+    startAi();
+    const g = ghost!, first = ai.observe(g.dw);
+    let steps = 0;
+    while (!aiDone && steps++ < limit) {
+      ai.drive(g.dw, ghostCmd);
+      g.dw.advance();
+      if (g.dw.lap.completed > 0) aiDone = true;
+    }
+    const l = g.dw.lap;
+    return { circuit: CIRCUIT_ID, mode: CAR.id, source: ai.local?.from ?? 'general driver', finished: l.completed > 0, valid: l.completed > 0 && !l.lastInvalid, lapTime: l.lastLap, lapTicks: l.lastLap === null ? null : Math.round(l.lastLap * 120), savedLapTicks: ai.local?.saved.ticks ?? null, ghostTicks: g.dw.tick, station: l.station, firstObservation: first };
+  } });
+  // The same for a lap from the line at `speed` m/s (PO #1771).
+  Object.assign(sim, { aiGhostLineLap: async (speed: number, limit = 60 * 120 * 12) => {
+    setGhostKind(AI);
+    setGhost(true);
+    while (!ai) await new Promise((ok) => setTimeout(ok, 50));
+    startAiLine(speed);
+    const g = ghost!, first = ai.observe(g.dw), v = g.dw.car.body.linvel(), firstState = { tick: g.dw.tick, speed: Math.hypot(v.x, v.y, v.z), station: g.dw.lap.station, lap: g.dw.lap.lap, lapStart: g.dw.lap.lapStart };
+    let steps = 0;
+    while (!aiDone && steps++ < limit) {
+      ai.drive(g.dw, ghostCmd, aiScale);
+      g.dw.advance();
+      if (g.dw.lap.completed > 0) aiDone = true;
+    }
+    const l = g.dw.lap;
+    return { circuit: CIRCUIT_ID, mode: CAR.id, line: aiLine, driver: aiScale === 0 ? 'general' : aiScale === 1 ? 'specialist' : `specialist offsets x ${aiScale}`, launchSpeed: firstState.speed, speed, finished: l.completed > 0, valid: l.completed > 0 && !l.lastInvalid, lapTicks: l.lastLap === null ? null : Math.round(l.lastLap * 120), ghostTicks: g.dw.tick, station: l.station, firstState, firstObservedSpeed: first[0] * 80 };
+  } });
+  Object.defineProperty(sim, 'aiGhost', { get: () => ({ ready: !!ai, line: aiLine, scale: aiScale, lineStart: aiLineStart, spare: !!spare, specialist: ai ? ai.local?.from ?? null : undefined, done: aiDone, lapTime: ghost?.dw.lap.lastLap ?? null, valid: ghost ? !ghost.dw.lap.lastInvalid : null, saved: ai?.local?.saved ?? null }) });
   Object.defineProperty(sim, 'bestRun', { get: () => bestRun });
 
   const lowestY = Math.min(...track.centerline.points.filter((_, i) => i % 3 === 1));
@@ -444,7 +539,7 @@ async function start() {
     restore.height = int(kept.height, 1, 3);
     restore.level = int(kept.level, 1, 5);
     restore.ghostLevel = int(kept.ghostLevel, 1, 6);
-    restore.ghostKind = int(kept.ghostKind, BOT, BEST_LAP);
+    restore.ghostKind = int(kept.ghostKind, BOT, AI);
     setSettings(restore);
   }
   const persistSettings = () => {
@@ -486,6 +581,7 @@ async function start() {
     KeyN: () =>
       !ghostOn ? 'Ghost car off'
       : ghostKind === BOT ? `Ghost car on · level ${ghostCmd.level}`
+      : ghostKind === AI ? (aiDone ? 'Ghost car on · AI driver waiting at the line' : 'Ghost car on · AI driver')
       : bestRun ? `Ghost car on · your best lap ${formatTime(bestRun.lap)}`
       : 'Ghost car on · drive a clean lap to record your best',
     Digit1: () => 'Autopilot aggression 1', Digit2: () => 'Autopilot aggression 2', Digit3: () => 'Autopilot aggression 3',
@@ -565,7 +661,7 @@ async function start() {
       // Best-lap recording (F4): whether the lap in progress can be kept is read before the step, since
       // crossing the line clears the tracker's flags (EM #217): a lap the player drove, from the grid or
       // flying (PO #229).
-      const finished = lapTracker.completed, lapStart = lapTracker.lapStart, lapNo = lapTracker.lap;
+      const finished = lapTracker.completed, lapStart = lapTracker.lapStart, lapNo = lapTracker.lap, crossings = lapTracker.crossings;
       const keepable = !lapTracker.assisted;
       dw.advance();
       {
@@ -587,9 +683,18 @@ async function start() {
         ghost.autopilot.drive(ghost.dw.car, ghost.dw.lap, PHYSICS_DT);
         ghost.dw.advance();
       }
+      if (ghost && ghostOn && ghostKind === AI && ai && !aiDone) {
+        ai.drive(ghost.dw, ghostCmd, aiScale);
+        ghost.dw.advance();
+        if (ghost.dw.lap.completed > 0) aiDone = true; // its lap is over: it waits where it is for the player
+      }
+      // The player crossed the line at this step: the AI starts its next lap there at the player's speed,
+      // whether or not it had finished its own (PO #1771). After both cars' steps, so their next is together.
+      if (lapTracker.crossings !== crossings && ghostOn && ghostKind === AI) { const v = car.body.linvel(); startAiLine(Math.hypot(v.x, v.y, v.z)); }
       if (CAR.abs && car.tyre.some((t) => t.absActive)) absUntil = now + 100;
       acc -= PHYSICS_DT;
     }
+    if (!spare && ghostOn && ghostKind === AI && ai && now > spareAfter) spare = buildGhostWorld();
     const simTime = dw.time;
     // Off the edge of the world: put the car back on the track where it left, facing along it,
     // at rest. (Manual R still returns to the grid.) Either way the lap in progress is void.
@@ -611,6 +716,7 @@ async function start() {
       lapResets = car.resets;
       if (car.onGrid) lapTracker.armStandingStart();
       else lapTracker.voidLap();
+      if (car.onGrid && ghostOn && ghostKind === AI) startAi(); // race again from the grid
     }
     car.syncVisuals(acc / PHYSICS_DT);
     const trueY = car.group.position.y; // true (interpolated) height, before any drawing correction
@@ -626,7 +732,7 @@ async function start() {
       const g = ghost.dw.car;
       const replay = ghostKind === BEST_LAP ? bestRun : null;
       // The best-lap ghost shows once there is a recording to replay.
-      g.group.visible = ghostOn && (ghostKind === BOT || replay !== null);
+      g.group.visible = ghostOn && (ghostKind === BOT || replay !== null || (ghostKind === AI && ai !== null));
       if (!g.group.visible || !replay) replayFrom = null; // not replaying: the next replay starts afresh
       if (g.group.visible) {
         let station = ghost.dw.lap.station;
@@ -642,7 +748,8 @@ async function start() {
           (replayT = t), (replayFrom = replay);
           station = at.station;
         }
-        g.syncVisuals(acc / PHYSICS_DT);
+        // Waiting at its finish, the AI's car is drawn on its body (no blend from the step before, which would drift).
+        g.syncVisuals(ghostKind === AI && aiDone ? 1 : acc / PHYSICS_DT);
         if (replay) (g.group.position.copy(replayPos), g.group.quaternion.copy(replayQuat));
         ghostMark = { x: g.group.position.x, z: g.group.position.z, station, altitude: originH + g.group.position.y - 0.6 };
         g.group.scale.y = 1 / k;

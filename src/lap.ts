@@ -27,6 +27,7 @@ export class LapTracker {
   ownBestSectors: (number | null)[] = [null, null, null];
   invalid = false; // this lap broke track limits: it is timed but not counted as a best
   assisted = false; // the autopilot drove during this lap: its times can be on-screen bests, not own bests
+  crossings = 0; // forward crossings of the control line while moving (not the first movement off the grid)
   completed = 0; // laps finished through all three sectors (lastLap/lastInvalid describe the latest one)
   lastInvalid = false;
   offTrack = 0; // car centre's distance from the centreline, m
@@ -67,9 +68,11 @@ export class LapTracker {
     return this.halfWidth[i * 2 + (left ? 0 : 1)] + (TRACK_LIMIT - ROAD_WIDTH / 2);
   }
 
+  private placed = false; // the car has been located once: before that its station is not a place it has been
   update(x: number, z: number, t: number) {
     const { index, jumped } = this.locate(x, z);
-    const prev = this.station;
+    const prev = this.station, placed = this.placed;
+    this.placed = true;
     this.index = index;
     this.station = this.dist[index];
     this.offTrack = Math.hypot(x - this.pts[index * 3], z - this.pts[index * 3 + 2]);
@@ -96,6 +99,7 @@ export class LapTracker {
     }
 
     if (crossed(SECTOR_LINES[0])) {
+      if (placed) this.crossings++;
       if (this.lap > 0 && this.sector === 2) {
         this.finishSector(t);
         const lapTime = t - this.lapStart;
@@ -134,6 +138,20 @@ export class LapTracker {
 
   // On the grid: like a real race, lap 1 is timed from the moment the car moves off the grid
   // (behind the start line) to the control line, so it is a little shorter than a full lap.
+  // A timed lap that starts now, with the car already moving at (x, z) just past the control line (F20: the AI
+  // ghost's lap from the line).
+  startFlying(x: number, z: number, t: number) {
+    this.voidLap();
+    let best = Infinity;
+    for (let i = 0; i < this.n; i++) {
+      const d = (x - this.pts[i * 3]) ** 2 + (z - this.pts[i * 3 + 2]) ** 2;
+      if (d < best) (best = d), (this.index = i);
+    }
+    this.station = this.dist[this.index];
+    this.lap = 1;
+    this.lapStart = this.sectorStart = t;
+    this.placed = true;
+  }
   armStandingStart() {
     this.voidLap();
     this.armed = true;

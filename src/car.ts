@@ -283,6 +283,23 @@ export class Car {
     this.g.lon += (this.gRaw.lon - this.g.lon) * k;
   }
 
+  // Put the car in motion at a pose (F20: the AI ghost's lap from the line): no settling hold, the wheels rolling
+  // at its forward speed with no slip.
+  launch(pos: { x: number; y: number; z: number }, rot: { x: number; y: number; z: number; w: number }, linvel: { x: number; y: number; z: number }, angvel: { x: number; y: number; z: number }, steer: number) {
+    this.body.setTranslation(pos, true);
+    this.body.setRotation(rot, true);
+    this.body.setLinvel(linvel, true);
+    this.body.setAngvel(angvel, true);
+    const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(new THREE.Quaternion(rot.x, rot.y, rot.z, rot.w));
+    this.launched = forward.x * linvel.x + forward.y * linvel.y + forward.z * linvel.z;
+    this.rollWheels(this.launched);
+    this.steer = steer;
+    this.settleSteps = 0;
+    this.snapVisuals = true;
+    this.prevVel = null;
+    this.onGrid = false;
+  }
+
   // Set every wheel rolling at road speed v (m/s) with no slip (placement; tests that start at speed).
   rollWheels(v: number) {
     this.tyre.forEach((t, i) => {
@@ -323,8 +340,9 @@ export class Car {
 
   // Forward speed along chassis +Z, m/s.
   get speed() {
-    return this.vehicle.currentVehicleSpeed();
+    return this.launched ?? this.vehicle.currentVehicleSpeed();
   }
+  private launched: number | null = null; // after launch(): the speed until the vehicle has measured its own
 
   step(dt: number) {
     const input = this.controls;
@@ -389,6 +407,7 @@ export class Car {
     }
 
     this.vehicle.updateVehicle(dt, undefined, this.rayGroups);
+    this.launched = null;
     // Same-step reconciliation: the spin update assumed the road pushed back with the requested force;
     // Rapier's combined friction clamp may have delivered less. Give the wheel the difference now, so
     // its angular momentum balances the impulse actually applied: I dw = (Td - Tb) dt - R J_delivered.

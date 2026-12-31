@@ -22,6 +22,7 @@ import { loadTrack, type Track } from './surface';
 import { asset, loadCircuit, CIRCUIT_ID } from './circuit';
 import { CAR } from './carconfig';
 import { DrivingWorld, PHYSICS_DT } from './world';
+import { makeStation } from './station';
 
 export interface Action {
   steer: number;
@@ -62,51 +63,19 @@ export class Gym {
   // The gym's action as the car's controls (never reverse, never brake-only, never reset).
   private controls = { throttle: 0, brake: 0, steer: 0, reverseKey: false, brakeOnly: false, reset: false };
   private lowestY: number;
-  private nx: Float32Array; // centreline vertex normals (plan view), for a continuous station
-  private nz: Float32Array;
+  private stationAt: ReturnType<typeof makeStation> | null = null; // continuous station (src/station.ts)
   private prevStation = 0;
   private startLap = 0;
 
   private constructor(readonly track: Track, readonly terrain: Track | null, readonly horizon: number) {
     this.lowestY = Math.min(...track.centerline.points.filter((_, i) => i % 3 === 1));
-    const c = track.centerline.points, N = track.centerline.distance.length;
-    this.nx = new Float32Array(N);
-    this.nz = new Float32Array(N);
-    for (let i = 0; i < N; i++) {
-      const a = (i + N - 1) % N, b = (i + 1) % N, dx = c[b * 3] - c[a * 3], dz = c[b * 3 + 2] - c[a * 3 + 2], l = Math.hypot(dx, dz) || 1;
-      this.nx[i] = dz / l;
-      this.nz[i] = -dx / l;
-    }
   }
 
-  // Station of the car's centre (m along the lap), continuous: the car lies on the line swept by the
-  // centreline's vertex normals, interpolated along the segment either side of the nearest 2 m sample
-  // (P - A - u E = t (Na + u (Nb - Na)), solved for u). A perpendicular foot would jump between
-  // segments on the inside of a tight curve (La Source: car ~7 m inside an ~11 m centreline radius).
+  // Station of the car's centre (m along the lap), continuous: see src/station.ts.
   private station() {
-    const lap = this.dw.lap, D = this.track.centerline.distance, N = D.length, c = this.track.centerline.points;
-    const L = this.track.centerline.length ?? lap.length, p = this.dw.car.body.translation(), i = lap.index;
-    const cross = (ax: number, az: number, bx: number, bz: number) => ax * bz - az * bx;
-    for (const a of [i, (i + N - 1) % N]) {
-      const b = (a + 1) % N, ex = c[b * 3] - c[a * 3], ez = c[b * 3 + 2] - c[a * 3 + 2];
-      const qx = p.x - c[a * 3], qz = p.z - c[a * 3 + 2];
-      const nax = this.nx[a], naz = this.nz[a], dnx = this.nx[b] - nax, dnz = this.nz[b] - naz;
-      // cross(Q - uE, Na + u dN) = 0  ->  k2 u^2 + k1 u + k0 = 0
-      const k0 = cross(qx, qz, nax, naz), k1 = cross(qx, qz, dnx, dnz) - cross(ex, ez, nax, naz), k2 = -cross(ex, ez, dnx, dnz);
-      let u: number;
-      if (Math.abs(k2) < 1e-12) u = -k0 / k1;
-      else {
-        const disc = k1 * k1 - 4 * k2 * k0;
-        if (disc < 0) continue;
-        const r1 = (-k1 + Math.sqrt(disc)) / (2 * k2), r2 = (-k1 - Math.sqrt(disc)) / (2 * k2);
-        u = Math.abs(r1 - 0.5) < Math.abs(r2 - 0.5) ? r1 : r2;
-      }
-      if (u >= -1e-9 && u <= 1 + 1e-9) {
-        const s = D[a] + Math.max(0, Math.min(1, u)) * (b > a ? D[b] - D[a] : L - D[a]);
-        return ((s % L) + L) % L;
-      }
-    }
-    return D[i];
+    const lap = this.dw.lap, p = this.dw.car.body.translation();
+    this.stationAt ??= makeStation(this.track, lap.length);
+    return this.stationAt(lap.index, p.x, p.z);
   }
 
   // horizon: ticks before an episode is truncated (default 10 minutes of simulation).
